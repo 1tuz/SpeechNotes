@@ -38,6 +38,14 @@ object RecognitionLanguages {
         else -> code
     }
 
+    /** Names shown by the live language status line, written in the language itself. */
+    fun nativeName(code: String): String = when (code) {
+        "ru" -> "Русский"
+        "en" -> "English"
+        "uk" -> "Українська"
+        else -> displayName(code)
+    }
+
     fun label(codes: List<String>): String = codes.joinToString(" + ") { displayName(it) }
 }
 

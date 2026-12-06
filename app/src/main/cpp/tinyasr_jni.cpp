@@ -291,6 +291,13 @@ Java_com_example_speechnotes_speech_native_TinyAsrNative_nativeFinish(JNIEnv *en
     return toJavaString(env, json == nullptr ? "[]" : json);
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_speechnotes_speech_native_TinyAsrNative_nativeSessionLang(JNIEnv *env, jobject, jlong sessionHandle) {
+    const auto *handle = fromHandle<SessionHandle>(sessionHandle);
+    if (handle == nullptr || handle->session == nullptr) return nullptr;
+    return toJavaString(env, tinyasr_session_lang(handle->session));
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_speechnotes_speech_native_TinyAsrNative_nativeDestroySession(JNIEnv *, jobject, jlong sessionHandle) {
     auto *handle = fromHandle<SessionHandle>(sessionHandle);

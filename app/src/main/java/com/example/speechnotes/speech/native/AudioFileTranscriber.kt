@@ -8,6 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.dictionary.RecognitionCorrector
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
+import com.example.speechnotes.speech.languages.SpeechLanguageTracker
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -25,6 +27,8 @@ class AudioFileTranscriber(context: Context) {
         fun onProgress(message: String) {}
         fun onDecodeProgress(currentMs: Long, totalMs: Long?) {}
         fun onPartial(text: String) {}
+        /** Stabilized spoken-language state, same rules as live dictation. */
+        fun onLanguageStatus(status: SpeechLanguageStatus) {}
         fun onCancelled(text: String) {}
         fun onSuccess(text: String)
         fun onError(message: String)
@@ -36,6 +40,9 @@ class AudioFileTranscriber(context: Context) {
     private val models = ModelDownloadManager(appContext)
     private val running = AtomicBoolean(false)
     @Volatile private var cancelled = false
+    private val languageTracker = SpeechLanguageTracker()
+    @Volatile private var activeListener: Listener? = null
+    @Volatile private var postedLanguageStatus: SpeechLanguageStatus? = null
 
     /** Starts decoding/transcription. The file picker should grant the URI read permission. */
     fun transcribe(
@@ -50,6 +57,9 @@ class AudioFileTranscriber(context: Context) {
             return
         }
         cancelled = false
+        activeListener = listener
+        languageTracker.reset()
+        postedLanguageStatus = null
         worker.execute {
             var model = 0L
             var session = 0L
@@ -73,6 +83,8 @@ class AudioFileTranscriber(context: Context) {
                 val supported = TinyAsrNative.nativeLanguages(model).orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
                 val selected = languages.filter { it in supported }.distinct().ifEmpty { supported }
                 check(selected.isNotEmpty()) { "В модели нет поддерживаемых языков распознавания" }
+                // One allowed language locks the decoder; otherwise the line starts at detection.
+                updateLanguageStatus { languageTracker.speechStarted(selected.singleOrNull()) }
                 main.post { listener.onProgress("Декодирование и распознавание") }
                 val bufferedPcm = mutableListOf<FloatArray>()
                 val voicedPcm = ArrayList<Float>(LID_SPEECH_SAMPLES)
@@ -94,16 +106,19 @@ class AudioFileTranscriber(context: Context) {
                         true,
                     )
                     check(session != 0L) { "Не удалось начать транскрибацию" }
+                    if (predicted != null) {
+                        updateLanguageStatus { languageTracker.lidVerdict(predicted.tag, predicted.confidence) }
+                    }
                     bufferedPcm.forEach { pending ->
                         val events = TinyAsrNative.nativePush(session, pending) ?: "[]"
-                        consumeEvents(events, transcript, correctionRules) { partial ->
+                        if (consumeEvents(events, transcript, correctionRules) { partial ->
                             latestPartial = partial
                             val visible = listOf(
                                 transcript.toString().trim(),
                                 RecognitionCorrector.apply(partial, correctionRules),
                             ).filter(String::isNotBlank).joinToString(" ")
                             main.post { if (!cancelled) listener.onPartial(visible) }
-                        }
+                        }) pollSegmentLanguage(session)
                     }
                     bufferedPcm.clear()
                 }
@@ -141,19 +156,21 @@ class AudioFileTranscriber(context: Context) {
                             return@decode
                         }
                         val events = TinyAsrNative.nativePush(session, pcm) ?: "[]"
-                        consumeEvents(events, transcript, correctionRules) { partial ->
+                        if (consumeEvents(events, transcript, correctionRules) { partial ->
                             latestPartial = partial
                             val visible = listOf(transcript.toString().trim(), RecognitionCorrector.apply(partial, correctionRules))
                                 .filter(String::isNotBlank).joinToString(" ")
                             main.post { if (!cancelled) listener.onPartial(visible) }
-                        }
+                        }) pollSegmentLanguage(session)
                     },
                     onProgress = { current, total -> main.post { if (!cancelled) listener.onDecodeProgress(current, total) } },
                 )
                 check(!cancelled) { "Транскрибация отменена" }
                 if (session == 0L) beginSessionAndReplay()
                 TinyAsrNative.nativeFinish(session)?.let { events ->
-                    consumeEvents(events, transcript, correctionRules) { partial -> latestPartial = partial }
+                    if (consumeEvents(events, transcript, correctionRules) { partial -> latestPartial = partial }) {
+                        pollSegmentLanguage(session)
+                    }
                 }
                 // In some short inputs the final utterance is only present in the last partial.
                 val finalTail = RecognitionCorrector.apply(latestPartial, correctionRules).trim()
@@ -187,26 +204,57 @@ class AudioFileTranscriber(context: Context) {
         worker.shutdown()
     }
 
+    /**
+     * Applies the recognizer events; returns true when a segment was finalized, so the caller can
+     * poll the decoder's actual session language at that boundary.
+     */
     private fun consumeEvents(
         json: String,
         transcript: StringBuilder,
         correctionRules: List<DictionaryRule>,
         onPartial: (String) -> Unit,
-    ) {
+    ): Boolean {
+        var finalized = false
         val events = JSONArray(json)
         for (index in 0 until events.length()) {
             val event = events.optJSONObject(index) ?: continue
             when (event.optString("type")) {
                 "commit" -> {
+                    finalized = true
                     appendWords(transcript, event.optJSONArray("words"), correctionRules)
                     onPartial("")
                 }
                 "replace" -> {
+                    finalized = true
                     transcript.clear()
                     appendWords(transcript, event.optJSONArray("words"), correctionRules)
                 }
                 "partial" -> onPartial(words(event.optJSONArray("open"), event.optJSONArray("tail")))
+                "language" -> {
+                    // Hypothesis switch: only nominates a candidate in the tracker.
+                    event.optString("lang").takeIf(String::isNotBlank)?.let { tag ->
+                        updateLanguageStatus { languageTracker.decoderLanguageEvent(tag) }
+                    }
+                }
             }
+        }
+        return finalized
+    }
+
+    /** Reads the decoder's session language after a finalized segment; factual evidence. */
+    private fun pollSegmentLanguage(session: Long) {
+        val code = runCatching { TinyAsrNative.nativeSessionLang(session) }.getOrNull() ?: return
+        updateLanguageStatus { languageTracker.segmentDecoded(code) }
+    }
+
+    /** Applies evidence on the worker thread and posts each UI-visible status change once. */
+    private fun updateLanguageStatus(evidence: () -> Unit) {
+        evidence()
+        val status = languageTracker.status
+        if (status != postedLanguageStatus) {
+            postedLanguageStatus = status
+            android.util.Log.d("SpeechNotesTiny", "file language status: $status")
+            main.post { activeListener?.onLanguageStatus(status) }
         }
     }
 

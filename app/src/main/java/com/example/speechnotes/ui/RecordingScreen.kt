@@ -92,6 +92,10 @@ internal fun RecordingScreen(
                 isPaused = state.isPaused,
                 isFinishing = state.isFinishing,
             )
+            LanguageStatusLine(
+                status = state.languageStatus,
+                modifier = Modifier.padding(top = 2.dp),
+            )
             AudioWaveform(
                 meter = waveform,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),

@@ -10,6 +10,8 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
+import com.example.speechnotes.speech.languages.SpeechLanguageTracker
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
@@ -29,8 +31,12 @@ class SpeechEngine(
         fun onPartialResult(text: String)
         /** Final transcript for the completed utterance. */
         fun onFinalResult(text: String)
-        /** BCP-47 tag detected by Android's recognizer, when supported (Android 14+). */
-        fun onLanguageDetected(languageTag: String, confidence: Int) {}
+        /**
+         * Stabilized language state of the session. [SpeechLanguageStatus.Detected] arrives only
+         * with evidence the engine trusts; Android's unknown-confidence detections never confirm
+         * on their own and the neutral auto state covers unsupported recognizers.
+         */
+        fun onLanguageStatusChanged(status: SpeechLanguageStatus) {}
         /** Called when only the device's configured recognition language can be used. */
         fun onLanguageFallback(languageTag: String) {}
         /** Voice activity state. Recognition service callbacks are primary; RMS is a fallback. */
@@ -45,6 +51,9 @@ class SpeechEngine(
     private val appContext = context.applicationContext
     private val logTag = "SpeechNotesSpeech"
     private val main = Handler(Looper.getMainLooper())
+    // Recognition callbacks all arrive on the main thread, so the tracker needs no locking.
+    private val languageTracker = SpeechLanguageTracker()
+    private var postedLanguageStatus: SpeechLanguageStatus? = null
     private var recognizer: SpeechRecognizer? = null
     private var active = false
     private var released = false
@@ -78,6 +87,9 @@ class SpeechEngine(
         languageFeaturesEnabled = true
         languageFallbackAttempted = false
         transientRetryCount = 0
+        languageTracker.reset()
+        postedLanguageStatus = null
+        reportLanguageStatus()
         startUtterance()
     }
 
@@ -257,7 +269,12 @@ class SpeechEngine(
                 SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL,
                 SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_UNKNOWN,
             )
-            listener.onLanguageDetected(tag, confidence)
+            when (confidence) {
+                SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_HIGHLY_CONFIDENT -> languageTracker.lidVerdict(tag, 100)
+                SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT -> languageTracker.lidVerdict(tag, 80)
+                else -> languageTracker.unverifiedLanguage(tag)
+            }
+            reportLanguageStatus()
         }
     }
 
@@ -278,6 +295,8 @@ class SpeechEngine(
         languageFallbackAttempted = true
         preferOnDevice = false
         languageFeaturesEnabled = false
+        languageTracker.evidenceUnavailable()
+        reportLanguageStatus()
         listener.onLanguageFallback(Locale.getDefault().toLanguageTag())
         recognizer?.destroy()
         recognizer = null
@@ -308,7 +327,23 @@ class SpeechEngine(
     private fun setVoiceActivity(isSpeech: Boolean) {
         if (rmsSpeech == isSpeech) return
         rmsSpeech = isSpeech
+        if (isSpeech) {
+            // One allowed language locks the recognizer: the shown language is then fact, not a
+            // guess — but only while that language governs the session. After the language
+            // fallback the recognizer runs in the device locale, so nothing is confirmed.
+            languageTracker.speechStarted(allowedLanguageTags.singleOrNull()?.takeIf { languageFeaturesEnabled })
+            reportLanguageStatus()
+        }
         listener.onVoiceActivityChanged(isSpeech)
+    }
+
+    /** Applies the tracker's current state; duplicates are suppressed so recomposition stays cheap. */
+    private fun reportLanguageStatus() {
+        val status = languageTracker.status
+        if (status != postedLanguageStatus) {
+            postedLanguageStatus = status
+            listener.onLanguageStatusChanged(status)
+        }
     }
 
     private fun resetVoiceActivity() {

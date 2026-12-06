@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 import com.example.speechnotes.speech.dictionary.DictionaryRule
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AudioFileTranscriber
 import androidx.compose.foundation.background
 
@@ -63,6 +64,7 @@ fun AudioFileImportScreen(
     var fileName by remember { mutableStateOf<String?>(null) }
     var fileMeta by remember { mutableStateOf<String?>(null) } // duration and size of the source file
     var status by remember { mutableStateOf("Подготовка файла…") }
+    var languageStatus by remember { mutableStateOf<SpeechLanguageStatus?>(null) }
     var transcript by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -91,6 +93,8 @@ fun AudioFileImportScreen(
         error = null
         busy = true
         decodeProgress = 0L to null
+        // The transcriber confirms it immediately; null hides the line until a run starts.
+        languageStatus = SpeechLanguageStatus.Detecting
         transcriber.transcribe(
             uri = uri,
             languages = languages,
@@ -100,6 +104,7 @@ fun AudioFileImportScreen(
             override fun onProgress(message: String) { status = message }
             override fun onDecodeProgress(currentMs: Long, totalMs: Long?) { decodeProgress = currentMs to totalMs }
             override fun onPartial(text: String) { if (text.isNotBlank()) transcript = text }
+            override fun onLanguageStatus(status: SpeechLanguageStatus) { languageStatus = status }
             override fun onCancelled(text: String) {
                 busy = false
                 if (text.isNotBlank()) transcript = text
@@ -177,6 +182,10 @@ fun AudioFileImportScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // What the recognizer measured, next to the "Языки:" whitelist line above.
+                    if (error == null) languageStatus?.let { detected ->
+                        LanguageStatusLine(status = detected, modifier = Modifier.padding(top = 2.dp), centered = false)
+                    }
                 }
                 IconButton(onClick = { picker.launch(arrayOf("audio/*", "video/*")) }, enabled = !busy, modifier = Modifier.size(40.dp)) {
                     Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = "Выбрать другой файл")

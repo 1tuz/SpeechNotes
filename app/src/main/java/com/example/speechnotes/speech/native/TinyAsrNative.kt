@@ -28,6 +28,9 @@ internal object TinyAsrNative {
     ): Long
     external fun nativePush(session: Long, samples: FloatArray): String?
     external fun nativeFinish(session: Long): String?
+
+    /** The decoder's current session language (tinyasr_session_lang), or null when unavailable. */
+    external fun nativeSessionLang(session: Long): String?
     external fun nativeDestroySession(session: Long)
     external fun nativeDestroy(model: Long)
 }

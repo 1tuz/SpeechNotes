@@ -12,6 +12,8 @@ import android.util.Log
 import com.example.speechnotes.speech.TranscriptParagraphs
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.dictionary.RecognitionCorrector
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
+import com.example.speechnotes.speech.languages.SpeechLanguageTracker
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -53,7 +55,13 @@ class TinyAsrEngine(
         fun onDictationSessionReady(snapshot: DictationRecoverySnapshot) {
             if (snapshot.transcript.isNotBlank()) onReplaceResult(snapshot.transcript)
         }
-        fun onLanguageDetected(languageTag: String, confidence: Int) {}
+
+        /**
+         * Stabilized language state of the session. [SpeechLanguageStatus.Detected] arrives only
+         * with actual recognition evidence (tinylid verdict, decoder segment language or a switch
+         * that held across segments) — never as the configured start language or the whitelist.
+         */
+        fun onLanguageStatusChanged(status: SpeechLanguageStatus) {}
         fun onVoiceActivityChanged(isSpeech: Boolean) {}
         /** Linear RMS of a 20 ms microphone window, 0..1. */
         fun onAudioLevelChanged(level: Float) {}
@@ -103,8 +111,11 @@ class TinyAsrEngine(
     /** End of the last journaled word of this run (worker thread only); drives paragraph breaks. */
     private var lastWordEndSeconds: Double? = null
     private var voiceActivity = false
-    private var pendingLanguageTag: String? = null
-    private var languageRunnable: Runnable? = null
+    // Language evidence is collected on the worker thread; [postedLanguageStatus] dedups UI callbacks.
+    private val languageTracker = SpeechLanguageTracker()
+    private var postedLanguageStatus: SpeechLanguageStatus? = null
+    private var lastParseHadCommit = false
+    private var lidAvailable = false
 
     /** Start a new streaming recognition session. Model loading happens off the UI thread. */
     fun start() {
@@ -261,6 +272,10 @@ class TinyAsrEngine(
             activeJournalRunId = journalRunId
             finalizedEventSequence = 0L
             lastWordEndSeconds = null
+            languageTracker.reset()
+            postedLanguageStatus = null
+            lastParseHadCommit = false
+            lidAvailable = false
             post(runId) { listener.onDictationSessionReady(recovery) }
             if (!isCurrent(runId)) return
             val asrFile = modelDownloadManager.asrFile()
@@ -287,6 +302,7 @@ class TinyAsrEngine(
                     .onFailure { Log.w(logTag, "Unable to load tinylid model; using configured start language", it) }
                     .getOrNull()
             }
+            lidAvailable = lid != null
             val minBuffer = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -328,6 +344,7 @@ class TinyAsrEngine(
                     lowCpu,
                 )
                 if (session == 0L) throw IllegalStateException("Unable to create tinyasr session")
+                Log.d(logTag, "session created langs=$sessionLanguages start=$startLanguageTag")
             }
             fun replayInitialAudio() {
                 var replayOffset = 0
@@ -380,7 +397,7 @@ class TinyAsrEngine(
                         ?: allowed.firstOrNull()
                     createRecognizerSession(start)
                     if (prediction != null) {
-                        post(runId) { listener.onLanguageDetected(prediction.tag, prediction.confidence) }
+                        updateLanguageStatus(runId) { languageTracker.lidVerdict(prediction.tag, prediction.confidence) }
                     }
                     replayInitialAudio()
                     voicedSamples.clear()
@@ -467,6 +484,7 @@ class TinyAsrEngine(
                 try {
                     // The last utterance may remain uncommitted until tinyasr receives EOF.
                     TinyAsrNative.nativeFinish(session)?.let { parseEvents(it, runId) }
+                    if (lastParseHadCommit) reportSegmentLanguage(session, runId)
                 } catch (error: Exception) {
                     Log.w(logTag, "Unable to finish tinyasr session", error)
                 } finally {
@@ -496,15 +514,46 @@ class TinyAsrEngine(
             energy += sample * sample
         }
         TinyAsrNative.nativePush(session, floats)?.let { parseEvents(it, runId) }
+        if (lastParseHadCommit) reportSegmentLanguage(session, runId)
         return sqrt(energy / pcm.size).toFloat()
     }
 
+    /**
+     * Applies language evidence on the worker thread and reports every UI-visible status change
+     * exactly once.
+     */
+    private fun updateLanguageStatus(runId: Long, evidence: () -> Unit) {
+        evidence()
+        val status = languageTracker.status
+        if (status != postedLanguageStatus) {
+            postedLanguageStatus = status
+            Log.d(logTag, "language status: $status")
+            post(runId) { listener.onLanguageStatusChanged(status) }
+        }
+    }
+
+    /**
+     * Reads the language the decoder actually used for the finalized segment (tinyasr_session_lang)
+     * and feeds it to the tracker. This is factual evidence, unlike hypothesis-switch events.
+     */
+    private fun reportSegmentLanguage(session: Long, runId: Long) {
+        val code = runCatching { TinyAsrNative.nativeSessionLang(session) }.getOrNull()
+        if (code == null) {
+            // Without the poll and without tinylid there is no reliable source at all.
+            if (!lidAvailable) updateLanguageStatus(runId) { languageTracker.evidenceUnavailable() }
+            return
+        }
+        updateLanguageStatus(runId) { languageTracker.segmentDecoded(code) }
+    }
+
     private fun parseEvents(json: String, runId: Long) {
+        lastParseHadCommit = false
         val events = JSONArray(json)
         for (index in 0 until events.length()) {
             val event = events.optJSONObject(index) ?: continue
             when (event.optString("type")) {
                 "commit" -> {
+                    lastParseHadCommit = true
                     val words = timedWordText(event.optJSONArray("words"))
                     if (words.text.isNotBlank()) persistCommit(runId, words)
                 }
@@ -513,23 +562,15 @@ class TinyAsrEngine(
                     post(runId) { listener.onPartialResult(text) }
                 }
                 "replace" -> {
+                    lastParseHadCommit = true
                     val words = timedWordText(event.optJSONArray("words"))
                     persistReplacement(runId, words)
                 }
                 "language" -> {
+                    // A recognizer hypothesis switch: the tracker only nominates it, and the UI
+                    // moves when the decoder's segment language or repetition backs it up.
                     val code = event.optString("lang").takeIf(String::isNotBlank) ?: continue
-                    val tag = Locale.forLanguageTag(code).toLanguageTag()
-                    // Coalesce rapid multi-language hypothesis switches; report the latest pick
-                    // after a short quiet period. The C API exposes no confidence score.
-                    val callback = Runnable {
-                        if (!released && generation == runId && pendingLanguageTag == tag) {
-                            listener.onLanguageDetected(tag, 0)
-                        }
-                    }
-                    languageRunnable?.let(main::removeCallbacks)
-                    pendingLanguageTag = tag
-                    languageRunnable = callback
-                    main.postDelayed(callback, 750L)
+                    updateLanguageStatus(runId) { languageTracker.decoderLanguageEvent(code) }
                 }
                 "eou" -> setVoiceActivity(false, runId)
             }
@@ -646,6 +687,11 @@ class TinyAsrEngine(
         synchronized(stateLock) {
             if (voiceActivity == speech) return
             voiceActivity = speech
+        }
+        if (speech) {
+            // First voice onset moves the line from "waiting" to "detecting"; a single allowed
+            // language locks the decoder, so that fact alone confirms the language.
+            updateLanguageStatus(runId) { languageTracker.speechStarted(languages.singleOrNull()) }
         }
         post(runId) { listener.onVoiceActivityChanged(speech) }
     }

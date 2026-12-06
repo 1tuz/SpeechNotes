@@ -9,6 +9,7 @@ import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.LanguageSelection
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.DictationRecoverySnapshot
 
 /** One finalized piece of a transcript; [newParagraph] follows a pause of about two seconds. */
@@ -29,6 +30,8 @@ data class DictationUiState(
     val isPaused: Boolean,
     val languages: LanguageSelection,
     val supportedLanguages: List<String>,
+    /** What the recognizer actually established about the spoken language, stabilized. */
+    val languageStatus: SpeechLanguageStatus = SpeechLanguageStatus.WaitingForSpeech,
 ) {
     /** Finalized text only: what gets saved as the note. */
     val committedText: String get() = pieces.transcriptText()

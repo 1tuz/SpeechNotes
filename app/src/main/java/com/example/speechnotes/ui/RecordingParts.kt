@@ -2,6 +2,7 @@ package com.example.speechnotes.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -64,6 +65,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.speechnotes.R
+import com.example.speechnotes.speech.languages.RecognitionLanguages
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import kotlinx.coroutines.delay
 
 /** Coral tonal pill under the timer: a pulsing dot plus the current dictation phase. */
@@ -113,7 +116,56 @@ internal fun LanguageChip(label: String, enabled: Boolean, onOpen: () -> Unit, m
         leadingIcon = {
             Icon(painterResource(R.drawable.ic_language_24), contentDescription = null, modifier = Modifier.size(16.dp))
         },
+        trailingIcon = {
+            Icon(painterResource(R.drawable.ic_expand_more_24), contentDescription = null, modifier = Modifier.size(16.dp))
+        },
     )
+}
+
+/**
+ * Compact secondary line under the dictation timer: the language actually being recognized right
+ * now. The whitelist chip above shows what is allowed; this line shows what was measured, from
+ * waiting through detection to the confirmed language. The fixed line height keeps the crossfade
+ * from shifting the layout.
+ */
+@Composable
+internal fun LanguageStatusLine(
+    status: SpeechLanguageStatus,
+    modifier: Modifier = Modifier,
+    centered: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Crossfade(
+        targetState = status,
+        animationSpec = tween(220),
+        modifier = modifier.height(20.dp),
+        label = "languageStatus",
+    ) { value ->
+        Row(
+            Modifier.fillMaxWidth().height(20.dp),
+            horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_translate_24),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                when (value) {
+                    SpeechLanguageStatus.WaitingForSpeech -> "Ожидание речи"
+                    SpeechLanguageStatus.Detecting -> "Определение языка…"
+                    SpeechLanguageStatus.Auto -> "Автоопределение"
+                    is SpeechLanguageStatus.Detected -> RecognitionLanguages.nativeName(value.tag)
+                },
+                style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 /**
