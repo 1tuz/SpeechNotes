@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +58,7 @@ internal fun NotesHomeScreen(
     notes: List<Note>,
     searchResults: List<Note>?,
     searchPreviews: Map<Long, String>,
-    onSearchNotes: (String) -> Unit,
+    onSearchNotes: (String, Boolean) -> Unit,
     searchFocusRequest: Int,
     onSearchFocusConsumed: () -> Unit,
     creationBehavior: CreationBehavior,
@@ -80,6 +83,8 @@ internal fun NotesHomeScreen(
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    /** «По смыслу» re-ranks with EmbeddingGemma; «Точное совпадение» keeps the instant text hits. */
+    var semanticSearch by rememberSaveable { mutableStateOf(true) }
     var selected by rememberSaveable(stateSaver = selectionSaver) { mutableStateOf(emptySet<Long>()) }
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(searchFocusRequest) {
@@ -135,7 +140,7 @@ internal fun NotesHomeScreen(
                     value = searchQuery,
                     onValueChange = { query ->
                         searchQuery = query
-                        onSearchNotes(query)
+                        onSearchNotes(query, semanticSearch)
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(searchFocus),
                     placeholder = { Text("Поиск заметок") },
@@ -147,7 +152,7 @@ internal fun NotesHomeScreen(
                         )
                     },
                     trailingIcon = if (searchQuery.isNotEmpty()) ({
-                        IconButton(onClick = { searchQuery = ""; onSearchNotes("") }) {
+                        IconButton(onClick = { searchQuery = ""; onSearchNotes("", false) }) {
                             Icon(painterResource(R.drawable.ic_close_24), contentDescription = "Очистить поиск")
                         }
                     }) else null,
@@ -161,6 +166,36 @@ internal fun NotesHomeScreen(
                     shape = RoundedCornerShape(28.dp),
                     singleLine = true,
                 )
+                // Search mode chips, per the semantic-search concept: meaning-ordered or exact only.
+                if (searchQuery.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = semanticSearch,
+                            onClick = {
+                                semanticSearch = true
+                                onSearchNotes(searchQuery, true)
+                            },
+                            label = { Text("По смыслу") },
+                            leadingIcon = if (semanticSearch) ({
+                                Icon(painterResource(R.drawable.ic_check_24), contentDescription = null, modifier = Modifier.size(18.dp))
+                            }) else null,
+                        )
+                        FilterChip(
+                            selected = !semanticSearch,
+                            onClick = {
+                                semanticSearch = false
+                                onSearchNotes(searchQuery, false)
+                            },
+                            label = { Text("Точное совпадение") },
+                            leadingIcon = if (!semanticSearch) ({
+                                Icon(painterResource(R.drawable.ic_check_24), contentDescription = null, modifier = Modifier.size(18.dp))
+                            }) else null,
+                        )
+                    }
+                }
                 // Offline features stay reachable without models; this is the only pointer to where they are switched on.
                 if (missingModels.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))

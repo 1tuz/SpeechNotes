@@ -842,6 +842,10 @@ class MainActivity : ComponentActivity(), AppActions {
             repository.save(candidate)
         }.onSuccess {
             notes = candidate
+            localAiRuntime.dropNotesFromSemanticIndex(ids)
+            // A note deleted from an active search list disappears from it immediately.
+            searchResults = searchResults?.filterNot { it.id in ids }
+            searchPreviews = searchPreviews.filterKeys { it !in ids }
             if (draftId in ids) draftId = null
             clearInsertionIfTargetMissing()
             if (aiUndoAfter?.id in ids) invalidateAiUndoSnapshot()
@@ -1706,33 +1710,41 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private fun allModelsInstalled() = modelInstalled && qwenInstalled && embeddingInstalled && ocrInstalled
 
-    override fun searchNotes(query: String) {
+    override fun searchNotes(query: String, semantic: Boolean) {
         val generation = ++searchGeneration
         if (query.isBlank()) {
             searchResults = null
             searchPreviews = emptyMap()
             return
         }
-        // Exact matches answer instantly; the semantic pass below replaces them with
-        // meaning-ordered hits once the embedding model has done its work.
-        val exact = notes.filter { it.title.contains(query, ignoreCase = true) || it.text.contains(query, ignoreCase = true) }
+        // Exact matches answer instantly and keep priority: names, numbers and requisites must win
+        // over meaning-ordered hits. Title matches rank above body matches.
+        val needle = query.trim()
+        val titleHits = notes.filter { it.title.contains(needle, ignoreCase = true) }
+        val titleIds = titleHits.map(Note::id).toSet()
+        val textHits = notes.filter { it.id !in titleIds && it.text.contains(needle, ignoreCase = true) }
+        val exact = titleHits + textHits
         searchPreviews = emptyMap()
         searchResults = exact
-        if (!embeddingInstalled) return
+        // "Точное совпадение" stops here; "По смыслу" re-ranks with the embedding model once ready.
+        if (!semantic || !embeddingInstalled) return
         searchHandler.postDelayed({
             if (generation != searchGeneration) return@postDelayed
-            localAiRuntime.semanticSearch(query, notes) { result ->
+            localAiRuntime.semanticSearch(needle, notes) { result ->
                 if (generation != searchGeneration) return@semanticSearch
                 result.onSuccess { matches ->
                     if (matches.isNotEmpty() && !semanticSearchAnnounced) {
                         semanticSearchAnnounced = true
                         showMessage("Совпадения упорядочены по смыслу — работает модель «Поиск по смыслу»")
                     }
+                    val exactIds = exact.map(Note::id).toSet()
+                    val semanticOrdered = matches
+                        .mapNotNull { match -> notes.firstOrNull { it.id == match.noteId } }
+                        .filterNot { it.id in exactIds }
                     searchPreviews = matches.mapNotNull { match ->
                         match.matchedFragment?.let { match.noteId to it }
                     }.toMap()
-                    searchResults = matches.mapNotNull { match -> notes.firstOrNull { it.id == match.noteId } }
-                        .ifEmpty { exact }
+                    searchResults = exact + semanticOrdered
                 }.onFailure { error ->
                     Log.w(MODEL_LOG_TAG, "Semantic search failed; text matches stay", error)
                     showMessage("Семантический поиск недоступен: ${error.message}. Показаны текстовые совпадения.")

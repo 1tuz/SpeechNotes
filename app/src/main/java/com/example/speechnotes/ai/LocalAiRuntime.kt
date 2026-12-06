@@ -408,7 +408,7 @@ class LocalAiRuntime(context: Context) : Closeable {
 
             val queryData = listOf(InputData.Text("task: search result | query: $query"))
             val options = EmbeddingOptions(normalize = true)
-            val queryVector = engine.computeEmbedding(queryData, options).embedding
+            val queryVector = mrlTruncate(engine.computeEmbedding(queryData, options).embedding)
             val fragments = updateSemanticIndex(engine, noteSnapshot, options)
             fragments.groupBy(IndexedFragment::noteId).mapNotNull { (noteId, noteFragments) ->
                 val best = noteFragments.maxByOrNull { cosine(queryVector, it.embedding) } ?: return@mapNotNull null
@@ -478,6 +478,46 @@ class LocalAiRuntime(context: Context) : Closeable {
         return if (denominator == 0.0) 0f else (dot / denominator).toFloat()
     }
 
+    /**
+     * Matryoshka truncation: keep the first [INDEX_DIMENSIONS] components of the full
+     * [MODEL_OUTPUT_DIMENSIONS] vector and re-normalize, so stored and query vectors stay on the
+     * same unit sphere and cosine stays meaningful.
+     */
+    private fun mrlTruncate(vector: FloatArray): FloatArray {
+        require(vector.size >= INDEX_DIMENSIONS) { "Embedding model returned too few dimensions." }
+        val truncated = FloatArray(INDEX_DIMENSIONS)
+        var norm = 0.0
+        for (index in 0 until INDEX_DIMENSIONS) {
+            truncated[index] = vector[index]
+            norm += vector[index].toDouble() * vector[index]
+        }
+        val scale = 1.0 / sqrt(norm).coerceAtLeast(1e-12)
+        for (index in 0 until INDEX_DIMENSIONS) truncated[index] = (truncated[index] * scale).toFloat()
+        return truncated
+    }
+
+    /** Drops the given notes' vectors right away instead of waiting for the next search rebuild. */
+    fun dropNotesFromSemanticIndex(deletedNoteIds: Collection<Long>) {
+        if (deletedNoteIds.isEmpty()) return
+        val ids = deletedNoteIds.toSet()
+        try {
+            worker.execute {
+                runCatching {
+                    synchronized(lock) {
+                        val index = semanticIndex ?: readSemanticIndex().also { semanticIndex = it }
+                        if (ids.none(index::containsKey)) return@runCatching
+                        val remaining = index.filterKeys { it !in ids }
+                        semanticIndex = LinkedHashMap(remaining)
+                        writeSemanticIndex(remaining)
+                    }
+                }.onFailure { Log.w(LOG_TAG, "Failed to purge deleted notes from the semantic index", it) }
+            }
+        } catch (rejected: java.util.concurrent.RejectedExecutionException) {
+            // The runtime is closed; its index dies with the process anyway.
+            Log.w(LOG_TAG, "Semantic index purge skipped: the AI runtime is closed", rejected)
+        }
+    }
+
     private fun updateSemanticIndex(
         engine: EmbeddingEngine,
         notes: List<Note>,
@@ -512,7 +552,9 @@ class LocalAiRuntime(context: Context) : Closeable {
             val vectors = engine.computeEmbeddingBatch(batch.map { listOf(InputData.Text(it.document)) }, options)
             require(vectors.size == batch.size) { "Embedding model returned an incomplete batch." }
             batch.forEachIndexed { indexInBatch, item ->
-                require(vectors[indexInBatch].embedding.size == INDEX_DIMENSIONS) { "Embedding model returned an unexpected vector dimension." }
+                require(vectors[indexInBatch].embedding.size == MODEL_OUTPUT_DIMENSIONS) {
+                    "Embedding model returned an unexpected vector dimension."
+                }
                 updated[item.noteId]?.fragments?.add(
                     IndexedFragment(
                         noteId = item.noteId,
@@ -520,7 +562,7 @@ class LocalAiRuntime(context: Context) : Closeable {
                         version = item.version,
                         contentHash = item.contentHash,
                         text = item.text,
-                        embedding = vectors[indexInBatch].embedding,
+                        embedding = mrlTruncate(vectors[indexInBatch].embedding),
                     ),
                 )
             }
@@ -658,10 +700,14 @@ class LocalAiRuntime(context: Context) : Closeable {
         const val MAX_ATTEMPTS_PER_CHUNK = 2
         const val TITLE_SOURCE_CHARS = 1200
         const val PROCESSING_PIPELINE_VERSION = 7
-        const val INDEX_SCHEMA_VERSION = 2
-        const val INDEX_MODEL_ID = "embeddinggemma-2-text-270m-litertlm-8c9f652-768"
-        const val INDEX_DIMENSIONS = 768
-        const val MAX_FRAGMENT_CHARS = 1400
+        const val INDEX_SCHEMA_VERSION = 3
+        const val INDEX_MODEL_ID = "embeddinggemma-2-text-270m-litertlm-8c9f652-mrl256"
+        /** MRL truncation of the 768-dim output to the first 256 components, re-normalized. */
+        const val INDEX_DIMENSIONS = 256
+        /** Full model output before the MRL truncation; the index stores the 256-dim prefix. */
+        const val MODEL_OUTPUT_DIMENSIONS = 768
+        /** ~256-512 tokenizer tokens for Cyrillic and Latin text with a small overlap. */
+        const val MAX_FRAGMENT_CHARS = 1200
         const val FRAGMENT_OVERLAP_CHARS = 180
         const val INDEX_BATCH_SIZE = 16
     }

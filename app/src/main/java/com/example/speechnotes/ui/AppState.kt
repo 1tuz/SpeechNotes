@@ -161,7 +161,8 @@ interface AppActions {
     fun deleteNotes(ids: List<Long>)
     fun openModels()
     fun openSettings(page: SettingsPage?)
-    fun searchNotes(query: String)
+    /** [semantic] runs the EmbeddingGemma re-ranking after the instant exact matches. */
+    fun searchNotes(query: String, semantic: Boolean)
     fun consumeSearchFocus()
 
     // Settings
