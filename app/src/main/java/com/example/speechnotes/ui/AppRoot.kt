@@ -1,0 +1,297 @@
+package com.example.speechnotes.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+
+/**
+ * Root of every screen. The activity owns the state and the actions; this composable only decides
+ * which screen is on top, routes Back, and hosts the snackbar and the app-wide dialogs.
+ */
+@Composable
+fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
+    SpeechNotesTheme(mode = state.themeMode, palette = state.palette, dynamicColor = state.dynamicColorEnabled) {
+        val snackbarHostState = remember { SnackbarHostState() }
+        val message = state.message
+        LaunchedEffect(message?.id) {
+            val current = message ?: return@LaunchedEffect
+            val result = if (current.actionLabel != null) {
+                snackbarHostState.showSnackbar(message = current.text, actionLabel = current.actionLabel, duration = SnackbarDuration.Long)
+            } else {
+                snackbarHostState.showSnackbar(message = current.text, duration = SnackbarDuration.Short)
+            }
+            if (result == SnackbarResult.ActionPerformed) current.onAction?.invoke()
+            actions.consumeMessage()
+        }
+
+        val note = state.selectedNoteId?.let { id -> state.notes.firstOrNull { it.id == id } }
+        val screen: String = when {
+            state.audioImport != null -> "audio-import"
+            state.imageImport != null -> "image-import"
+            state.dictation != null -> "dictation"
+            state.aiReview != null && !state.aiReview.isSelection -> "ai"
+            state.settingsPage != null -> "settings:${state.settingsPage.name}"
+            note != null -> "note"
+            else -> "home"
+        }
+        BackHandler(enabled = state.settingsPage != null) {
+            actions.openSettings(if (state.settingsPage == SettingsPage.Main) null else SettingsPage.Main)
+        }
+        BackHandler(enabled = state.languagePickerOpen) { actions.closeLanguagePicker() }
+        // Back from a full-screen review leaves it; the fragments already processed stay resumable.
+        BackHandler(enabled = state.aiReview?.isSelection == false) { actions.dismissAiReview() }
+        BackHandler(enabled = state.audioImport != null) { actions.dismissAudioImport() }
+
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 10 })
+                            .togetherWith(fadeOut(tween(120)))
+                    },
+                    label = "screen",
+                ) { key ->
+                    when {
+                        key == "audio-import" -> state.audioImport?.let { audio ->
+                            AudioFileImportScreen(
+                                languages = state.languages.allowed,
+                                startLanguage = state.languages.startLanguage,
+                                correctionRules = state.dictionaryRules,
+                                incomingUri = audio.uri,
+                                onTranscript = actions::saveAudioTranscript,
+                                onClose = actions::dismissAudioImport,
+                            )
+                        }
+                        key == "image-import" -> state.imageImport?.let { image ->
+                            ImageImportScreen(
+                                state = image,
+                                ocrAvailable = state.ocrModelInstalled,
+                                qwenAvailable = state.aiModelInstalled,
+                                onRotate = actions::rotateImportedImage,
+                                onApplyCrop = actions::applyImportedImageCrop,
+                                onChooseAnother = actions::chooseImageFromGallery,
+                                onRetryOcr = actions::recognizeImportedImage,
+                                onTextChange = actions::updateRecognizedImageText,
+                                onImprovedTextChange = actions::updateImprovedImageText,
+                                onImprove = actions::improveImportedImageText,
+                                onCancelImprove = actions::cancelImportedImageImprovement,
+                                onAcceptImprovement = actions::acceptImprovedImageText,
+                                onRestoreOriginal = actions::restoreOriginalImageText,
+                                onSave = actions::saveRecognizedImageNote,
+                                onDismiss = actions::dismissImageImport,
+                                onOpenModels = { actions.openSettings(SettingsPage.Models) },
+                            )
+                        }
+                        key == "dictation" -> state.dictation?.let { dictation ->
+                            RecordingScreen(
+                                state = dictation,
+                                waveform = state.waveform,
+                                error = state.dictationError,
+                                onOpenLanguages = actions::openLanguagePicker,
+                                onSave = actions::stopRecording,
+                                onCancel = actions::cancelRecording,
+                                onPause = actions::pauseRecording,
+                                onResume = actions::resumeRecording,
+                                onCorrectRecognition = actions::requestRecognitionFix,
+                            )
+                        }
+                        key == "ai" -> state.aiReview?.let { review ->
+                            AiReviewScreen(
+                                state = review,
+                                onApply = actions::applyAiReview,
+                                onDismiss = actions::dismissAiReview,
+                                onRegenerate = actions::regenerateAiReview,
+                                onResume = actions::resumeAiReview,
+                                onCancelProcessing = actions::cancelAiProcessing,
+                            )
+                        }
+                        key.startsWith("settings:") -> when (state.settingsPage) {
+                            SettingsPage.Main -> SettingsHomeScreen(
+                                themeMode = state.themeMode,
+                                onThemeModeChange = actions::setThemeMode,
+                                dynamicColorEnabled = state.dynamicColorEnabled,
+                                onDynamicColorChange = actions::setDynamicColor,
+                                palette = state.palette,
+                                creationBehavior = state.creationBehavior,
+                                onCreationBehaviorChange = actions::setCreationBehavior,
+                                recognition = state.languages,
+                                dictionaryCount = state.dictionaryRules.count { it.enabled },
+                                modelSummary = modelSummary(state.modelCards),
+                                onOpen = actions::openSettings,
+                                onBack = { actions.openSettings(null) },
+                                onPinDictation = actions::pinDictationShortcut,
+                                onPinNote = actions::pinNoteShortcut,
+                            )
+                            SettingsPage.Palettes -> PaletteSelectionScreen(selected = state.palette, onSelect = actions::setPalette, onBack = { actions.openSettings(SettingsPage.Main) })
+                            SettingsPage.Recognition -> RecognitionSettingsScreen(
+                                selection = state.languages,
+                                supported = state.supportedLanguages,
+                                onChange = actions::setLanguages,
+                                onBack = { actions.openSettings(SettingsPage.Main) },
+                            )
+                            SettingsPage.Dictionary -> DictionaryScreen(
+                                rules = state.dictionaryRules,
+                                onAdd = actions::dictionaryAdd,
+                                onUpdate = actions::dictionaryUpdate,
+                                onRemove = actions::dictionaryRemove,
+                                onSetEnabled = actions::dictionarySetEnabled,
+                                onImport = actions::dictionaryImport,
+                                onExport = actions::dictionaryExport,
+                                onBack = { actions.openSettings(SettingsPage.Main) },
+                            )
+                            SettingsPage.Models -> ModelManagementScreen(cards = state.modelCards, onBack = { actions.openSettings(SettingsPage.Main) })
+                            null -> Unit
+                        }
+                        key == "note" -> note?.let { current ->
+                            NoteEditorScreen(
+                                note = current,
+                                isTemporaryDraft = current.id == state.temporaryDraftId,
+                                aiAvailable = state.aiModelInstalled,
+                                dictationAvailable = state.speechModelInstalled,
+                                dictionaryRules = state.dictionaryRules,
+                                dictationInsertion = state.dictationInsertion,
+                                canRestoreAiOriginal = state.canRestoreAiOriginal && state.aiReview == null,
+                                onBack = actions::backFromEditor,
+                                onSave = { title, text -> actions.saveNote(current.id, title, text) },
+                                onPinChange = { actions.setNotePinned(current.id, it) },
+                                onShare = { actions.shareNote(current.id) },
+                                onExport = { actions.exportNote(current.id) },
+                                onDelete = { actions.deleteNote(current.id) },
+                                onImproveText = { action, start, end -> actions.improveText(current.id, action, start, end) },
+                                onStartRecordingInNote = actions::startRecordingInNote,
+                                onCompleteDictationInsertion = actions::completeDictationInsertion,
+                                onConsumeDictationInsertion = actions::consumeDictationInsertion,
+                                onAddDictionaryRule = actions::dictionaryAdd,
+                                onRestoreAiOriginal = actions::restoreAiOriginal,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
+                        key == "home" -> NotesHomeScreen(
+                            notes = state.notes,
+                            searchResults = state.searchResults,
+                            searchPreviews = state.searchPreviews,
+                            onSearchNotes = actions::searchNotes,
+                            searchFocusRequest = state.searchFocusRequest,
+                            onSearchFocusConsumed = actions::consumeSearchFocus,
+                            creationBehavior = state.creationBehavior,
+                            dictationAvailable = state.speechModelInstalled,
+                            importAvailable = true,
+                            missingModels = state.modelCards.filter { !it.installed }.map { it.title },
+                            allModelsMissing = state.modelCards.isNotEmpty() && state.modelCards.none { it.installed },
+                            modelsBusy = state.modelCards.any { it.progress != null || it.checking },
+                            onOpenSettings = { actions.openSettings(SettingsPage.Main) },
+                            onOpenModels = { actions.openSettings(SettingsPage.Models) },
+                            onStartDictation = actions::startDictation,
+                            onCreateNote = actions::createNote,
+                            onImportImage = actions::importImage,
+                            onImportAudio = actions::importAudio,
+                            onSelectNote = actions::selectNote,
+                            onPinNotes = actions::pinNotes,
+                            onShareNotes = actions::shareNotes,
+                            onCopyNotes = actions::copyNotes,
+                            onExportNotes = actions::exportNotes,
+                            onDeleteNotes = actions::deleteNotes,
+                            snackbarHostState = snackbarHostState,
+                        )
+                    }
+                }
+
+                // Sheets over whatever screen is on top.
+                state.aiReview?.takeIf { it.isSelection }?.let { review ->
+                    AiReviewScreen(
+                        state = review,
+                        onApply = actions::applyAiReview,
+                        onDismiss = actions::dismissAiReview,
+                        onRegenerate = actions::regenerateAiReview,
+                        onResume = actions::resumeAiReview,
+                        onCancelProcessing = actions::cancelAiProcessing,
+                    )
+                }
+                if (state.languagePickerOpen && state.dictation != null) {
+                    LanguagePickerSheet(
+                        selection = state.dictation.languages,
+                        supported = state.dictation.supportedLanguages,
+                        onChange = actions::setLanguages,
+                        onDismiss = actions::closeLanguagePicker,
+                        note = "Применится к следующей записи",
+                    )
+                }
+                state.recognitionFix?.takeIf { state.dictation != null }?.let { fix ->
+                    RecognitionFixSheet(
+                        initialSource = fix.initialSource,
+                        existingRules = state.dictionaryRules,
+                        onApply = actions::applyRecognitionFix,
+                        onDismiss = actions::dismissRecognitionFix,
+                    )
+                }
+
+                SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+            }
+        }
+
+        if (state.showModelOnboarding) ModelOnboardingDialog(
+            cards = state.modelCards,
+            allModelsInstalled = state.modelCards.isNotEmpty() && state.modelCards.all { it.installed },
+            onDownloadAll = actions::downloadAllModels,
+            onStart = actions::dismissModelOnboarding,
+            onSkip = actions::skipModelOnboarding,
+            themeMode = state.themeMode,
+            palette = state.palette,
+            dynamicColorEnabled = state.dynamicColorEnabled,
+            onThemeModeChange = actions::setThemeMode,
+            onPaletteChange = actions::setPalette,
+            onDynamicColorChange = actions::setDynamicColor,
+        )
+        state.recoverySnapshot?.let { snapshot ->
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Восстановить диктовку?") },
+                text = { Text("Найдены сохранённые фрагменты незавершённой записи. Их можно восстановить в заметку.") },
+                confirmButton = { TextButton(onClick = { actions.restoreRecovery(snapshot) }) { Text("Восстановить") } },
+                dismissButton = { TextButton(onClick = { actions.discardRecovery(snapshot) }) { Text("Удалить") } },
+            )
+        }
+        state.storageError?.let { error ->
+            AlertDialog(
+                onDismissRequest = actions::dismissStorageError,
+                title = { Text("Проблема с хранилищем") },
+                text = { Text("$error\n\nИзменения временно заблокированы, чтобы сохранить исходные данные.") },
+                confirmButton = { TextButton(onClick = actions::dismissStorageError) { Text("Понятно") } },
+            )
+        }
+    }
+}
+
+/** "2 из 3 установлены · 690 MB" for the settings row; the models screen has the details. */
+internal fun modelSummary(cards: List<ModelCardUi>): String {
+    val installed = cards.count { it.installed }
+    val bytes = cards.sumOf { it.installedSizeBytes ?: 0L }
+    return if (cards.isEmpty()) "" else {
+        val count = if (installed == cards.size) "Все модели установлены" else "$installed из ${cards.size} установлены"
+        if (bytes > 0L) "$count · ${formatModelBytes(bytes)}" else count
+    }
+}

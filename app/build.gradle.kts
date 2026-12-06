@@ -1,0 +1,94 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val enableTinyAsr = providers.gradleProperty("enableTinyAsr")
+    .map(String::toBoolean)
+    .getOrElse(true)
+val enableOcr = providers.gradleProperty("enableOcr")
+    .map(String::toBoolean)
+    .getOrElse(true)
+val tinyAsrCmakeVersion = providers.gradleProperty("tinyAsrCmakeVersion").getOrElse("3.22.1")
+val tinyAsrProbeDir = rootProject.file("native/telegram-tinyasr-probe/.cache")
+val tinyAsrLibrary = tinyAsrProbeDir.resolve("libtinyasr.a")
+val tinyAsrHeaderDir = tinyAsrProbeDir.resolve("source/include")
+val ocrNcnnDir = rootProject.file("native/droidocr-ncnn/.cache/ncnn")
+val ocrOpencvDir = rootProject.file("native/droidocr-ncnn/.cache/opencv")
+
+if (enableTinyAsr) {
+    require(tinyAsrLibrary.isFile) {
+        "tinyasr enabled but ${tinyAsrLibrary.path} is missing; install Rust Android target and NDK, then run native/telegram-tinyasr-probe/build-arm64.sh"
+    }
+    require(tinyAsrHeaderDir.resolve("tinyasr.h").isFile) {
+        "tinyasr enabled but ${tinyAsrHeaderDir.resolve("tinyasr.h").path} is missing; run native/telegram-tinyasr-probe/build-arm64.sh"
+    }
+    require(tinyAsrHeaderDir.resolve("tinylid.h").isFile) {
+        "tinyasr enabled but ${tinyAsrHeaderDir.resolve("tinylid.h").path} is missing; rerun native/telegram-tinyasr-probe/build-arm64.sh"
+    }
+}
+if (enableOcr) {
+    require(ocrNcnnDir.resolve("lib/libncnn.a").isFile && ocrOpencvDir.resolve("lib/libopencv_core.a").isFile) {
+        "OCR enabled but the ncnn / OpenCV Mobile archives under ${ocrNcnnDir.parentFile.path} are missing; run native/droidocr-ncnn/fetch-libs.sh"
+    }
+}
+val nativeBuild = enableTinyAsr || enableOcr
+
+android {
+    namespace = "com.example.speechnotes"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    if (nativeBuild) ndkVersion = "27.3.13750724"
+    defaultConfig {
+        applicationId = "com.example.speechnotes"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 2
+        versionName = "1.1"
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    defaultConfig {
+        buildConfigField("boolean", "TINYASR_ENABLED", enableTinyAsr.toString())
+        buildConfigField("boolean", "OCR_ENABLED", enableOcr.toString())
+        if (nativeBuild) {
+            ndk { abiFilters += "arm64-v8a" }
+            externalNativeBuild {
+                cmake {
+                    arguments += listOfNotNull(
+                        if (enableTinyAsr) "-DTINYASR_STATIC_LIBRARY=${tinyAsrLibrary.absolutePath}" else null,
+                        if (enableTinyAsr) "-DTINYASR_INCLUDE_DIR=${tinyAsrHeaderDir.absolutePath}" else null,
+                        if (enableOcr) "-DOCR_NCNN_DIR=${ocrNcnnDir.absolutePath}" else null,
+                        if (enableOcr) "-DOCR_OPENCV_DIR=${ocrOpencvDir.absolutePath}" else null,
+                    )
+                }
+            }
+        }
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+
+    if (nativeBuild) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = tinyAsrCmakeVersion
+            }
+        }
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.activity:activity-compose:1.10.1")
+    // LiteRT LM currently brings Fragment 1.1.0 transitively; Activity Result requires 1.3.0+.
+    implementation("androidx.fragment:fragment:1.3.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("org.commonmark:commonmark:0.32.0")
+    implementation("org.commonmark:commonmark-ext-task-list-items:0.32.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.32.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    testImplementation("junit:junit:4.13.2")
+}

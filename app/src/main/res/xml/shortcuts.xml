@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_dictation"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_dictation"
+        android:shortcutShortLabel="@string/shortcut_dictation_short"
+        android:shortcutLongLabel="@string/shortcut_dictation_long">
+        <intent android:action="com.example.speechnotes.action.START_DICTATION" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_note"
+        android:shortcutShortLabel="@string/shortcut_note_short"
+        android:shortcutLongLabel="@string/shortcut_note_long">
+        <intent android:action="com.example.speechnotes.action.NEW_NOTE" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search_notes"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent android:action="com.example.speechnotes.action.SEARCH_NOTES" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="capture_image"
+        android:enabled="true"
+        android:icon="@drawable/ic_camera_24"
+        android:shortcutShortLabel="@string/shortcut_camera_short"
+        android:shortcutLongLabel="@string/shortcut_camera_long">
+        <intent android:action="com.example.speechnotes.action.CAPTURE_IMAGE" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
+    </shortcut>
+</shortcuts>

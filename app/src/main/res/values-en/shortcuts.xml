@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_dictation_short">Dictate</string>
+    <string name="shortcut_dictation_long">Start dictation</string>
+    <string name="shortcut_note_short">New note</string>
+    <string name="shortcut_note_long">Create a text note</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search notes</string>
+    <string name="shortcut_draft_short">Continue draft</string>
+    <string name="shortcut_draft_long">Open saved draft</string>
+    <string name="shortcut_pin_dictation">Dictation shortcut</string>
+    <string name="shortcut_pin_note">New note shortcut</string>
+    <string name="shortcut_camera_short">Camera</string>
+    <string name="shortcut_camera_long">Take a photo for a note</string>
+</resources>

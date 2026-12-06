@@ -1,0 +1,200 @@
+package com.example.speechnotes.ui
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.example.speechnotes.R
+import com.example.speechnotes.speech.dictionary.DictionaryRule
+import com.example.speechnotes.speech.native.AudioFileTranscriber
+import androidx.compose.foundation.background
+
+/** Reusable full-screen audio import flow, visually aligned with image import. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioFileImportScreen(
+    languages: List<String>,
+    startLanguage: String?,
+    correctionRules: List<DictionaryRule> = emptyList(),
+    incomingUri: Uri? = null,
+    onTranscript: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val transcriber = remember(context) { AudioFileTranscriber(context) }
+    var fileName by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("Подготовка файла…") }
+    var transcript by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var decodeProgress by remember { mutableStateOf<Pair<Long, Long?>>(0L to null) }
+    DisposableEffect(transcriber) { onDispose { transcriber.release() } }
+    BackHandler(enabled = true, onBack = onClose)
+    fun importUri(uri: Uri) {
+        fileName = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                else null
+            }
+        }.getOrNull()?.takeIf(String::isNotBlank) ?: "Аудиофайл"
+        transcript = ""
+        error = null
+        busy = true
+        decodeProgress = 0L to null
+        transcriber.transcribe(
+            uri = uri,
+            languages = languages,
+            startLanguage = startLanguage,
+            correctionRules = correctionRules,
+            listener = object : AudioFileTranscriber.Listener {
+            override fun onProgress(message: String) { status = message }
+            override fun onDecodeProgress(currentMs: Long, totalMs: Long?) { decodeProgress = currentMs to totalMs }
+            override fun onPartial(text: String) { if (text.isNotBlank()) transcript = text }
+            override fun onCancelled(text: String) {
+                busy = false
+                if (text.isNotBlank()) transcript = text
+                status = "Транскрибация отменена"
+            }
+            override fun onSuccess(text: String) { busy = false; transcript = text; status = "Готово" }
+            override fun onError(message: String) { busy = false; error = message; status = "Не удалось завершить" }
+            },
+        )
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importUri(uri)
+    }
+    LaunchedEffect(incomingUri) { if (incomingUri != null) importUri(incomingUri) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            TopAppBar(
+                title = { Text("Из аудиофайла") },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Button(
+                    onClick = { onTranscript(transcript.trim()) },
+                    enabled = !busy && transcript.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Text("Создать заметку")
+                }
+            }
+        },
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Compact tonal source card: file identity, live language whitelist, status and the
+            // only file action.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp))
+                    .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(fileName ?: "Аудиозапись", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(
+                        "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        when {
+                            busy -> status + if (decodeProgress.first > 0) " · ${decodeProgress.first.formatElapsed()}" else ""
+                            error != null -> "Не удалось распознать"
+                            transcript.isNotBlank() -> status
+                            else -> "Распознавание…"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { picker.launch(arrayOf("audio/*", "video/*")) }, enabled = !busy, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = "Выбрать другой файл")
+                }
+            }
+            if (busy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(
+                        decodeProgress.first.formatElapsed() + decodeProgress.second?.let { " / " + it.formatElapsed() }.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { transcriber.cancel(); status = "Отмена…" }) { Text("Отменить") }
+                }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            if (transcript.isNotBlank()) {
+                ImportTextCard(
+                    value = transcript,
+                    onValueChange = { transcript = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private fun Long.formatElapsed(): String {
+    val seconds = (this / 1_000L).coerceAtLeast(0L)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}

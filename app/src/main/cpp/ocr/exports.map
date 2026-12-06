@@ -1,0 +1,8 @@
+# Only the JNI entry points leave the OCR library; everything else from ncnn, OpenCV and the
+# runtime stays local, which keeps the dynamic symbol table small.
+{
+  global:
+    Java_com_example_speechnotes_ocr_*;
+  local:
+    *;
+};
