@@ -209,6 +209,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                             onCreateNote = actions::createNote,
                             onImportImage = actions::importImage,
                             onImportAudio = actions::importAudio,
+                            onCaptureImage = actions::captureImage,
                             onSelectNote = actions::selectNote,
                             onPinNotes = actions::pinNotes,
                             onShareNotes = actions::shareNotes,

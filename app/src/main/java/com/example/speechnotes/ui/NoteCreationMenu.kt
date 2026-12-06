@@ -61,6 +61,8 @@ internal fun NoteCreationMenu(
     importAvailable: Boolean = false,
     onImportImage: () -> Unit = {},
     onImportAudio: () -> Unit = {},
+    captureAvailable: Boolean = false,
+    onCapture: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var suppressClick by remember { mutableStateOf(false) }
@@ -130,6 +132,7 @@ internal fun NoteCreationMenu(
         ) {
             if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportAudio() }, text = { Text("Из аудиофайла") }, icon = { Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
             if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportImage() }, text = { Text("Из изображения") }, icon = { Icon(painterResource(R.drawable.ic_document_scanner_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
+            if (captureAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onCapture() }, text = { Text("Сделать снимок") }, icon = { Icon(painterResource(R.drawable.ic_photo_camera_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
             FloatingActionButtonMenuItem(onClick = { expanded = false; onWrite() }, text = { Text("Написать") }, icon = { Icon(painterResource(R.drawable.ic_material_edit_square), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
             if (recordAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onRecord() }, text = { Text("Диктовать") }, icon = { Icon(painterResource(R.drawable.ic_shortcut_dictation), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
         }

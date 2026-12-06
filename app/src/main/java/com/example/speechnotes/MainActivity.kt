@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity(), AppActions {
     private var searchFocusRequest by mutableIntStateOf(0)
     private var searchResults by mutableStateOf<List<Note>?>(null)
     private var searchPreviews by mutableStateOf<Map<Long, String>>(emptyMap())
+    /** Explains the meaning-ordered mode once, the first time semantic results actually arrive. */
+    private var semanticSearchAnnounced = false
     private var aiUndoBefore by mutableStateOf<Note?>(null)
     private var aiUndoAfter by mutableStateOf<Note?>(null)
     private lateinit var aiUndoSnapshotStore: AiUndoSnapshotStore
@@ -1711,21 +1713,30 @@ class MainActivity : ComponentActivity(), AppActions {
             searchPreviews = emptyMap()
             return
         }
-        if (!embeddingInstalled) {
-            searchPreviews = emptyMap()
-            searchResults = notes.filter { it.title.contains(query, ignoreCase = true) || it.text.contains(query, ignoreCase = true) }
-            return
-        }
+        // Exact matches answer instantly; the semantic pass below replaces them with
+        // meaning-ordered hits once the embedding model has done its work.
+        val exact = notes.filter { it.title.contains(query, ignoreCase = true) || it.text.contains(query, ignoreCase = true) }
+        searchPreviews = emptyMap()
+        searchResults = exact
+        if (!embeddingInstalled) return
         searchHandler.postDelayed({
             if (generation != searchGeneration) return@postDelayed
             localAiRuntime.semanticSearch(query, notes) { result ->
                 if (generation != searchGeneration) return@semanticSearch
-                val matches = result.getOrNull()
-                searchPreviews = matches.orEmpty().mapNotNull { match ->
-                    match.matchedFragment?.let { match.noteId to it }
-                }.toMap()
-                searchResults = matches?.mapNotNull { match -> notes.firstOrNull { it.id == match.noteId } }
-                    ?: notes.filter { it.title.contains(query, ignoreCase = true) || it.text.contains(query, ignoreCase = true) }
+                result.onSuccess { matches ->
+                    if (matches.isNotEmpty() && !semanticSearchAnnounced) {
+                        semanticSearchAnnounced = true
+                        showMessage("Совпадения упорядочены по смыслу — работает модель «Поиск по смыслу»")
+                    }
+                    searchPreviews = matches.mapNotNull { match ->
+                        match.matchedFragment?.let { match.noteId to it }
+                    }.toMap()
+                    searchResults = matches.mapNotNull { match -> notes.firstOrNull { it.id == match.noteId } }
+                        .ifEmpty { exact }
+                }.onFailure { error ->
+                    Log.w(MODEL_LOG_TAG, "Semantic search failed; text matches stay", error)
+                    showMessage("Семантический поиск недоступен: ${error.message}. Показаны текстовые совпадения.")
+                }
             }
         }, 350L)
     }

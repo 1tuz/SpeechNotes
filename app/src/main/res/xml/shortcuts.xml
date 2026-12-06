@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Order matters: launchers show a limited number of shortcuts and drop the lowest-rank
+     (last declared) ones first, e.g. when the draft dynamic shortcut joins the list. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="start_dictation"
@@ -17,19 +19,19 @@
         <intent android:action="com.example.speechnotes.action.NEW_NOTE" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
     </shortcut>
     <shortcut
-        android:shortcutId="search_notes"
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_search"
-        android:shortcutShortLabel="@string/shortcut_search_short"
-        android:shortcutLongLabel="@string/shortcut_search_long">
-        <intent android:action="com.example.speechnotes.action.SEARCH_NOTES" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
-    </shortcut>
-    <shortcut
         android:shortcutId="capture_image"
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_camera"
         android:shortcutShortLabel="@string/shortcut_camera_short"
         android:shortcutLongLabel="@string/shortcut_camera_long">
         <intent android:action="com.example.speechnotes.action.CAPTURE_IMAGE" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search_notes"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent android:action="com.example.speechnotes.action.SEARCH_NOTES" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />
     </shortcut>
 </shortcuts>

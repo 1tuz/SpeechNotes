@@ -311,6 +311,14 @@ private fun ReviewProgressPlaceholder(state: AiReviewUiState) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.progress == null || state.progress.modelLoading) {
+            Text(
+                "Первый запуск занимает до минуты — модель остаётся на устройстве.",
+                modifier = Modifier.padding(horizontal = 24.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -333,11 +341,11 @@ private fun ReviewErrorActions(onResume: () -> Unit, onRegenerate: () -> Unit, o
     }
 }
 
-/** «Загрузка модели…» until the first fragment is done, then «Обработано N из M…». */
+/** «Загрузка модели Qwen…» until the first fragment is done, then «Обработано N из M…». */
 private fun sheetProgressText(state: AiReviewUiState): String {
     val progress = state.progress
     return if (progress == null || progress.modelLoading) {
-        "Загрузка модели…"
+        "Загрузка модели Qwen…"
     } else {
         "Обработано ${progress.completedChunks} из ${progress.totalChunks}…"
     }
@@ -347,7 +355,7 @@ private fun sheetProgressText(state: AiReviewUiState): String {
 private fun processingProgressText(state: AiReviewUiState): String {
     val progress = state.progress
     return when {
-        progress == null || progress.modelLoading -> "Загрузка модели…"
+        progress == null || progress.modelLoading -> "Загрузка модели Qwen…"
         progress.totalChunks <= 0 -> "Подготовка фрагментов…"
         else -> "Обработано ${progress.completedChunks} из ${progress.totalChunks} фрагментов"
     }

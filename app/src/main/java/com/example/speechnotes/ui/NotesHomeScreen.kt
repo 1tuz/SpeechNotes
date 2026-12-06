@@ -70,6 +70,7 @@ internal fun NotesHomeScreen(
     onCreateNote: () -> Unit,
     onImportImage: () -> Unit,
     onImportAudio: () -> Unit,
+    onCaptureImage: () -> Unit = {},
     onSelectNote: (Long) -> Unit,
     onPinNotes: (List<Long>, Boolean) -> Unit,
     onShareNotes: (List<Long>, asMarkdownFile: Boolean) -> Unit,
@@ -231,6 +232,8 @@ internal fun NotesHomeScreen(
                 importAvailable = importAvailable,
                 onImportImage = onImportImage,
                 onImportAudio = onImportAudio,
+                captureAvailable = true,
+                onCapture = onCaptureImage,
             )
         }
     }
