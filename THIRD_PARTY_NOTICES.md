@@ -24,7 +24,7 @@
 
 Иконки Material Symbols и Material Icons предоставлены Google по [Apache License 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE).
 
-- Визуализация живой аудиоволны (`app/src/main/java/com/example/speechnotes/ui/AudioWaveform.kt`) адаптирована из [Compose AudioWaveform](https://github.com/lincollincol/compose-audiowaveform), Apache-2.0: геометрия симметричных скруглённых спайков (4 dp ширина, 3 dp шаг, 2 dp радиус) и потоковая прокрутка справа налево. Источник амплитуд — собственный TinyASR-конвейер (WaveformHistory), а не код библиотеки.
+- Визуализация живой аудиоволны (`app/src/main/java/com/example/speechnotes/ui/AudioWaveform.kt`, `speech/WaveformMeter.kt`) использует геометрию и потоковый паттерн [Compose AudioWaveform](https://github.com/lincollincol/compose-audio-waveform), Apache-2.0 (симметричные скруглённые спайки, поток справа налево); метр уровня (dBFS, адаптивный фон, АГС) и источник амплитуд — собственный TinyASR-конвейер, код библиотеки в APK не входит.
 
 ## Распознавание текста (OCR)
 
