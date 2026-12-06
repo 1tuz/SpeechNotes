@@ -17,62 +17,59 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.speechnotes.speech.WaveformHistory
+import com.example.speechnotes.speech.WaveformMeter
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 
-// Geometry of one spike: a 4 dp pill with a 3 dp gap (7 dp pitch) and 2 dp rounded ends, like
-// the Compose AudioWaveform reference. A spike's width grows with its height (2..6 dp) but never
-// exceeds the pitch, so neighbouring spikes can never fuse into a solid block.
-private val SpikeWidth = 4.dp
-private val SpikePadding = 3.dp
-private val SpikeRadius = 2.dp
-private val MinSpikeHeight = 3.dp
-private val MinSpikeWidth = 2.dp
-private val MaxSpikeWidth = 6.dp
-private val WaveformHeight = 52.dp
+// Geometry of one bar: a thick pill on a wide pitch, so the row holds a few clearly separated
+// bars. A bar's width grows with its height (BarMinWidth..BarMaxWidth) and never reaches the
+// pitch, so neighbours can never fuse.
+private val BarMaxWidth = 7.dp
+private val BarMinWidth = 3.dp
+private val BarPitch = 14.dp
+private val MinBarHeight = 5.dp
 
-// Smoothing time constants: a quick attack so spikes react fast and a calmer decay on the way down.
-private const val AttackTauSeconds = 0.06f
-private const val DecayTauSeconds = 0.12f
+// Per-bar smoothing, from the centre of the row to its edges: a quick attack so bars react to a
+// syllable at once and a calmer release on the way down. The further a bar sits from the centre,
+// the more calmly it follows, so the row does not move as one rigid block.
+private const val CentreAttackTauSeconds = 0.02f
+private const val CentreReleaseTauSeconds = 0.06f
+private const val EdgeAttackTauSeconds = 0.05f
+private const val EdgeReleaseTauSeconds = 0.18f
 
-// Upper bound of bars the shared buffer covers; the real count follows the canvas width.
-private const val MaxBars = 256
+// Upper bound of bars the followers cover; the real count follows the canvas width.
+private const val MaxBars = 128
 
 /**
- * Microphone wave on a PINNED grid: the bars never move, slide or get overwritten — the whole
- * row breathes in place. The amplitude is one real signal: the newest RMS slot of
- * [WaveformHistory] normalised against the adaptive recent peak (the scheme that provably reacts
- * to any input, including the emulator's constant-level microphone), smoothed with a
- * quick-attack/slow-decay envelope. That single level scales every bar together with its fixed
- * per-bar height profile, so the row swells and falls top-to-bottom in sync: loud speech makes
- * the whole wave inflate, quiet input lets it settle low. A bar's width grows with its height.
- * While [active] a frame loop captures one timestamp that is read only inside the draw lambda,
- * so every frame redraws the Canvas without recomposing anything; audio pushes touch no Compose
- * state at all. When inactive the bars freeze.
+ * Microphone wave on a PINNED grid: the bars never move, slide or get overwritten — only their
+ * height (and with it their width) changes. The amplitude is one real signal, [WaveformMeter.level]
+ * of the newest microphone windows; each bar follows it with its own attack/release and keeps its
+ * fixed share of the height, so loud speech makes the row jump, a pause lets it settle and silence
+ * lays it down to dots. While [active] a frame loop captures one timestamp that is read only inside
+ * the draw lambda, so every frame redraws the Canvas without recomposing anything; audio pushes
+ * touch no Compose state at all. When inactive the bars freeze.
  */
 @Composable
 internal fun AudioWaveform(
-    history: WaveformHistory,
+    meter: WaveformMeter,
     modifier: Modifier = Modifier,
     color: Color,
     active: Boolean,                 // true while recording: runs the frame clock
-    height: Dp = WaveformHeight,
+    height: Dp = 64.dp,
 ) {
     // Frame clock output; read in the draw phase only, so frames never recompose the composable.
     val frameMillis = remember { mutableLongStateOf(0L) }
-    // Plain holder (not state) for the previous frame time, so the draw phase can smooth with a dt.
+    // Plain holders (not state) for the previous frame time and the smoothed level of every bar.
     val lastFrameMillis = remember { LongArray(1) }
-    // Display level shared by the whole row (0..1), a plain holder like the frame clock.
-    val display = remember { FloatArray(1) }
+    val followers = remember { FloatArray(MaxBars) }
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
-        lastFrameMillis[0] = 0L // fresh dt after every pause, so spikes resume without a jump
+        lastFrameMillis[0] = 0L // fresh dt after every pause, so bars resume without a jump
         while (true) {
             withFrameNanos {
-                // elapsedRealtime on the same monotonic clock the history's push timestamps use.
+                // elapsedRealtime on the same monotonic clock the meter's push timestamps use.
                 frameMillis.longValue = SystemClock.elapsedRealtime()
             }
         }
@@ -80,44 +77,56 @@ internal fun AudioWaveform(
     Canvas(
         modifier.height(height).semantics { contentDescription = "Уровень входящего звука" },
     ) {
-        val pitchPx = (SpikeWidth + SpikePadding).toPx()
-        val radiusPx = SpikeRadius.toPx()
-        val minHalfPx = MinSpikeHeight.toPx() / 2f
+        val pitchPx = BarPitch.toPx()
+        val minWidthPx = BarMinWidth.toPx()
+        val maxWidthPx = BarMaxWidth.toPx()
+        val minHalfPx = MinBarHeight.toPx() / 2f
         val cy = size.height / 2f
-        val barCount = floor(size.width / pitchPx).toInt().coerceAtMost(MaxBars).coerceAtLeast(8)
+        val barCount = floor(size.width / pitchPx).toInt().coerceIn(8, MaxBars)
+        // Centre the fixed grid so both edges stay symmetric about the canvas midpoint.
         val startX = (size.width - (barCount - 1) * pitchPx) / 2f
         val now = frameMillis.longValue
         val dt = if (lastFrameMillis[0] == 0L) 0f else ((now - lastFrameMillis[0]) / 1000f).coerceIn(0f, 0.1f)
         lastFrameMillis[0] = now
-        // exp-based smoothing keeps the step size frame-rate independent.
-        val rise = 1f - exp(-dt / AttackTauSeconds)
-        val fall = 1f - exp(-dt / DecayTauSeconds)
-        // Master level: the newest real RMS slot of the pipeline, normalised against the recent
-        // adaptive peak (the proven scheme that reacts to any input, including the emulator's
-        // constant-level microphone), smoothed here for the display.
-        val target = if (history.count == 0) 0f else history.levelAt(history.count - 1)
-        display[0] += (target - display[0]) * (if (target > display[0]) rise else fall)
-        val level = display[0].coerceIn(0f, 1f)
-        for (i in 0 until barCount) {
-            // Fixed per-bar height profile (deterministic from the index): it only shapes the
-            // row visually — every bar carries the same real level, never a fabricated one.
-            val profile = barProfile(i)
-            val half = max(minHalfPx, level * profile * (cy - minHalfPx))
-            // Width grows with height: slim dots in silence, chunky pills at loud moments, but
-            // never wider than the pitch gap, so bars stay separated.
-            val widthPx = MinSpikeWidth.toPx() + (MaxSpikeWidth - MinSpikeWidth).toPx() * (level * profile).coerceIn(0f, 1f)
+        val target = meter.level
+        for (index in 0 until barCount) {
+            val t = if (barCount > 1) index.toFloat() / (barCount - 1) else 0.5f
+            val edge = kotlin.math.abs(t - 0.5f) * 2f // 0 at the centre of the row, 1 at its ends
+            // exp-based smoothing keeps the step size frame-rate independent.
+            val tau = if (target > followers[index]) {
+                CentreAttackTauSeconds + (EdgeAttackTauSeconds - CentreAttackTauSeconds) * edge
+            } else {
+                CentreReleaseTauSeconds + (EdgeReleaseTauSeconds - CentreReleaseTauSeconds) * edge
+            }
+            val step = if (dt == 0f) 0f else 1f - exp(-dt / tau)
+            followers[index] += (target - followers[index]) * step
+            // Fixed share of the height per bar: it only shapes the row visually — every bar
+            // carries the same real level, never a fabricated one.
+            val share = (followers[index] * barShape(t, index)).coerceIn(0f, 1f)
+            val half = minHalfPx + share * (cy - minHalfPx)
+            val widthPx = minWidthPx + (maxWidthPx - minWidthPx) * share
             drawRoundRect(
                 color = color,
-                topLeft = Offset(startX + i * pitchPx - widthPx / 2f, cy - half),
+                topLeft = Offset(startX + index * pitchPx - widthPx / 2f, cy - half),
                 size = Size(widthPx, half * 2f),
-                cornerRadius = CornerRadius(radiusPx),
+                cornerRadius = CornerRadius(widthPx / 2f),
             )
         }
     }
 }
 
-/** Deterministic per-bar height share in 0.45..1.0, stable across frames, launches and devices. */
-private fun barProfile(index: Int): Float {
-    val v = sin(index * 12.9898f) * 43758.5453f
-    return 0.45f + 0.55f * (v - floor(v))
+/**
+ * Fixed height share of a bar in 0.39..1.0, symmetric about the centre and stable across frames,
+ * launches and devices: the middle of the row reaches full height, the ends stay short, and
+ * neighbours differ a little so the row reads as a wave.
+ */
+private fun barShape(t: Float, index: Int): Float {
+    val middle = sin(Math.PI.toFloat() * t)
+    val character = 0.78f + 0.22f * fraction(index * 12.9898f)
+    return (0.5f + 0.5f * middle) * character
+}
+
+private fun fraction(value: Float): Float {
+    val v = sin(value) * 43758.5453f
+    return v - floor(v)
 }

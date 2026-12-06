@@ -38,7 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.speechnotes.R
-import com.example.speechnotes.speech.WaveformHistory
+import com.example.speechnotes.speech.WaveformMeter
 import kotlinx.coroutines.delay
 
 /**
@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun RecordingScreen(
     state: DictationUiState,
-    waveform: WaveformHistory,
+    waveform: WaveformMeter,
     error: String?,
     onOpenLanguages: () -> Unit,
     onSave: () -> Unit,
@@ -93,7 +93,7 @@ internal fun RecordingScreen(
                 isFinishing = state.isFinishing,
             )
             AudioWaveform(
-                history = waveform,
+                meter = waveform,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 color = recordingColor(),
                 // Paused recordings freeze the frame clock, so the wave holds still.

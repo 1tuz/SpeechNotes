@@ -48,7 +48,7 @@ import com.example.speechnotes.speech.NoteDictationTargetSnapshot
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.SpeechEngine
 import com.example.speechnotes.speech.TranscriptParagraphs
-import com.example.speechnotes.speech.WaveformHistory
+import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.dictionary.RecognitionCorrector
 import com.example.speechnotes.speech.dictionary.UserDictionaryStore
@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity(), AppActions {
     private var recordingTarget: NoteDictationTargetSnapshot? = null
     // One spike per 250 ms of audio: with a 7 dp pitch the wave streams right-to-left at a calm
     // ~28 dp/s, so it flows smoothly instead of twitching when the user speaks continuously.
-    private val waveform = WaveformHistory(slotMillis = 250L)
+    private val waveform = WaveformMeter()
     private var recordingStartHapticSent = false
     private var storageError by mutableStateOf<String?>(null)
     private var imageImport by mutableStateOf<ImageImportUiState?>(null)
@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity(), AppActions {
             }
 
             override fun onAudioLevelChanged(level: Float) {
-                // A plain ring buffer read by the waveform Canvas: an audio window never recomposes.
+                // A plain meter read by the waveform Canvas: an audio window never recomposes.
                 waveform.push(level, SystemClock.elapsedRealtime())
             }
 

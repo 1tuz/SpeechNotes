@@ -6,7 +6,7 @@ import com.example.speechnotes.Note
 import com.example.speechnotes.ai.NoteTextAction
 import com.example.speechnotes.ai.TextProcessingProgress
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
-import com.example.speechnotes.speech.WaveformHistory
+import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.LanguageSelection
 import com.example.speechnotes.speech.native.DictationRecoverySnapshot
@@ -122,7 +122,7 @@ data class AppUiState(
     val canRestoreAiOriginal: Boolean = false,
     val recoverySnapshot: DictationRecoverySnapshot? = null,
     val storageError: String? = null,
-    val waveform: WaveformHistory = WaveformHistory(),
+    val waveform: WaveformMeter = WaveformMeter(),
     val imageImport: ImageImportUiState? = null,
     val imageSourcePickerOpen: Boolean = false,
     val audioImport: AudioImportUiState? = null,

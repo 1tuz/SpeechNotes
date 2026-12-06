@@ -15,7 +15,6 @@ import com.example.speechnotes.ai.TextProcessingProgress
 import com.example.speechnotes.speech.NoteDictationTargetSnapshot
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.NoteDictationInsertion
-import com.example.speechnotes.speech.WaveformHistory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

@@ -220,4 +220,4 @@ private fun formatFileSize(bytes: Long): String = when {
 }
 
 /** mm:ss duration of the source audio file. */
-private fun formatFileDuration(millis: Long): String = formatElapsed(millis)
+private fun formatFileDuration(millis: Long): String = millis.formatElapsed()

@@ -12,6 +12,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.pow
 
 /**
  * Streaming adapter around Android's SpeechRecognizer. It keeps a recognition session alive by
@@ -193,7 +194,9 @@ class SpeechEngine(
         }
         override fun onRmsChanged(rmsdB: Float) {
             if (!active || paused) return
-            listener.onAudioLevelChanged(((rmsdB - 2f) / 12f).coerceIn(0f, 1f))
+            // The wave measures linear RMS: the reported decibels are treated as dB re a very
+            // quiet room, so 0 dB is full scale and softer input is proportionally lower.
+            listener.onAudioLevelChanged(10f.pow((rmsdB - 20f) / 20f))
             // Some services omit begin/end callbacks. Smoothed RMS gives a best-effort VAD signal.
             rmsAverage = if (rmsAverage == 0f) rmsdB else rmsAverage * 0.75f + rmsdB * 0.25f
             if (!rmsSpeech && rmsAverage > 5.5f) {
