@@ -10,6 +10,10 @@ package com.example.speechnotes.speech
  *
  * Pure Kotlin, main-thread only, no Compose state: the engine calls [push] on the main thread and
  * the Canvas reads the arrays during the draw phase, so no snapshot or allocation is needed per push.
+ *
+ * For the waveform's noise gate the raw (ungated) peak of each slot is also kept — see
+ * [audioLevelAboveFloor], which measures a slot against the quietest recent slot instead of the
+ * fixed floor, so constant background hum counts as silence on noisy inputs.
  */
 class WaveformHistory(
     val capacity: Int = 200,                // slots kept (bounded ring buffer)
@@ -33,6 +37,7 @@ class WaveformHistory(
     // Ring storage; the physical cell of logical index i is (oldest + i) % capacity.
     private val times = LongArray(capacity)
     private val levels = FloatArray(capacity) // frozen level of a closed slot; 0 while open (see levelAt)
+    private val rawPeaks = FloatArray(capacity) // ungated peak RMS of a stored slot, for the wave's floor
     // Display levels for the draw-phase smoothing share the ring indexing and rotate together with
     // the slots (no shift needed); a freshly opened slot inherits its left neighbour's value so new
     // bars grow from where the waveform already is instead of popping up from zero.
@@ -96,11 +101,43 @@ class WaveformHistory(
         display[(oldest + index) % capacity] = value
     }
 
+    /**
+     * Live level of [index] measured against the quietest slot of the last [floorWindowMillis]
+     * (an adaptive floor for the wave's noise gate): constant background hum gates to exactly 0,
+     * while audio louder than that hum stands out above it. Returns a value in 0..1.
+     */
+    fun audioLevelAboveFloor(index: Int, nowMillis: Long, floorWindowMillis: Long = 5_000L): Float {
+        requireIndex(index)
+        val raw = rawPeakAt(index)
+        val floor = floorAmongRecentSlots(nowMillis, floorWindowMillis)
+        val gated = maxOf(0f, raw - floor - noiseFloor)
+        return gated / (gated + 0.35f * minimumPeak)
+    }
+
+    private fun rawPeakAt(index: Int): Float =
+        if (index == count - 1) openPeakRms else rawPeaks[(oldest + index) % capacity]
+
+    /** Minimum raw peak among slots stored within [floorWindowMillis] of [nowMillis]. */
+    private fun floorAmongRecentSlots(nowMillis: Long, floorWindowMillis: Long): Float {
+        var floor = Float.MAX_VALUE
+        for (k in 0 until count) {
+            val cell = (oldest + k) % capacity
+            if (nowMillis - times[cell] <= floorWindowMillis) {
+                // The open slot stores its raw peak in a field, not in the ring (zero until frozen).
+                val peak = if (k == count - 1) openPeakRms else rawPeaks[cell]
+                floor = minOf(floor, peak)
+            }
+        }
+        return if (floor == Float.MAX_VALUE) 0f else floor
+    }
+
     /** Freezes the open slot's level and advances the adaptive peak once, in time order. */
     private fun freezeOpenSlot() {
+        val index = (oldest + count - 1) % capacity
         val gated = maxOf(0f, openPeakRms - noiseFloor)
         recentPeak = maxOf(gated, recentPeak * peakDecay, minimumPeak)
-        levels[(oldest + count - 1) % capacity] = gated / (gated + 0.35f * recentPeak)
+        rawPeaks[index] = openPeakRms
+        levels[index] = gated / (gated + 0.35f * recentPeak)
     }
 
     private fun openSlot(startMillis: Long) {
@@ -117,6 +154,7 @@ class WaveformHistory(
         val seed = if (count > 1) display[(oldest + count - 2) % capacity] else 0f
         times[slot] = startMillis
         levels[slot] = 0f
+        rawPeaks[slot] = 0f
         display[slot] = seed
         openStart = startMillis
         openPeakRms = 0f

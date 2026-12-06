@@ -175,4 +175,29 @@ class WaveformHistoryTest {
         assertEquals(40L, history.openStartMillis)
         assertEquals(0f, history.levelAt(0), 0f)
     }
+
+    /**
+     * Regression: the dictation wave must fall to the floor in silence and rise above it for
+     * audio. A loud fragment followed by constant quiet hum gates the hum to zero, and audio
+     * above that hum stands out — the wave "lays down" when the sound stops.
+     */
+    @Test
+    fun audioLevelAboveFloorLaysDownInSilenceAndRisesForAudio() {
+        val history = WaveformHistory()
+        var t = 0L
+        // 2 s of loud speech over a quiet baseline hum.
+        while (t < 2_000L) {
+            history.push(if (t % 500L < 250L) 0.6f else 0.43f, t)
+            t += 25L
+        }
+        val loud = history.audioLevelAboveFloor(history.count - 3, t) // the latest loud slot
+        assertTrue("loud audio must stand out above the floor, got $loud", loud > 0.5f)
+        // 5.5 s of the same quiet hum after the sound stops.
+        while (t < 7_500L) {
+            history.push(0.43f, t)
+            t += 25L
+        }
+        val silence = history.audioLevelAboveFloor(history.count - 1, t)
+        assertEquals("the wave must lay down when the sound stops", 0f, silence, 0f)
+    }
 }
