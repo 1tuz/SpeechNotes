@@ -88,7 +88,7 @@ class MarkdownLivePreviewTest {
         val transformation = MarkdownLivePreviewTransformation(1, 1, palette, MarkdownLivePreviewPlanner(), revealMarkup = false)
 
         assertEquals("Title\n\nSome bold and italic text", transformation.filter(AnnotatedString(source)).text.text)
-        assertEquals("[x] done", MarkdownLivePreviewTransformation(0, 0, palette, MarkdownLivePreviewPlanner(), revealMarkup = false)
+        assertEquals("☑ done", MarkdownLivePreviewTransformation(0, 0, palette, MarkdownLivePreviewPlanner(), revealMarkup = false)
             .filter(AnnotatedString("- [x] done")).text.text)
         // The same caret position reveals with the default.
         assertTrue(transform(source, 1).text.text.startsWith("# "))
@@ -104,7 +104,7 @@ class MarkdownLivePreviewTest {
     }
 
     @Test
-    fun bulletsBecomeDotsWhileOrderedAndTaskMarkersStayVisible() {
+    fun bulletsBecomeDotsWhileOrderedMarkersStayVisibleAndTaskBoxesBecomeGlyphs() {
         val bullet = transform("- item")
         assertEquals("● item", bullet.text.text)
         assertEquals(listOf(0), planLivePreview("- item", 6, 6).bullets)
@@ -115,9 +115,10 @@ class MarkdownLivePreviewTest {
         assertTrue(hasSpan(ordered, palette.marker, "12."))
         assertEquals("1. [ ] plan", transform("1. [ ] plan", 0).text.text)
 
-        val task = transform("- [x] done")
-        assertEquals("[x] done", task.text.text)
-        assertTrue(hasSpan(task, palette.marker, "[x]"))
+        // Away from the line the box is one glyph; the caret on the line reveals the raw source.
+        val task = transform("- [x] done\nnext")
+        assertEquals("☑ done\nnext", task.text.text)
+        assertTrue(hasSpan(task, palette.marker, "☑"))
         assertTrue(planLivePreview("- [x] done", 10, 10).bullets.isEmpty())
         assertEquals("- [x] done", transform("- [x] done", 0).text.text)
     }
@@ -218,6 +219,24 @@ class MarkdownLivePreviewTest {
 
         assertEquals("> quoted", result.text.text)
         assertTrue(hasSpan(result, palette.marker, ">"))
+    }
+
+    @Test
+    fun taskBoxesAwayFromTheCursorBecomeHiddenRangesWithGlyphs() {
+        val plan = planLivePreview("- [ ] buy milk\nnext", 19, 19)
+        assertEquals(listOf(TaskGlyph(2, checked = false)), plan.taskGlyphs)
+        assertTrue(IntRange(2, 4) in plan.hidden)
+        assertTrue(plan.hidden.contains(IntRange(0, 1)))
+
+        val checked = planLivePreview("- [X] done\nnext", 16, 16)
+        assertEquals(listOf(TaskGlyph(2, checked = true)), checked.taskGlyphs)
+    }
+
+    @Test
+    fun taskBoxStaysRawSourceNearTheCursor() {
+        val plan = planLivePreview("- [ ] buy milk", 6, 6)
+        assertTrue(plan.taskGlyphs.isEmpty())
+        assertTrue(plan.hidden.isEmpty())
     }
 
     @Test

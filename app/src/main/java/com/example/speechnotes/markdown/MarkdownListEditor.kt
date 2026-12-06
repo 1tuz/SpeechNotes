@@ -108,12 +108,23 @@ object MarkdownListEditor {
     fun changeType(state: EditorState, type: MarkdownListType): EditorState {
         val fenced = MarkdownSourceStructure.codeBlockLines(state.text)
         val orderedCounters = mutableMapOf<Int, Int>()
+        // A caret on a blank line starts the list there; blank lines inside a multi-line
+        // selection stay untouched, so surrounding paragraphs are not stuffed with markers.
+        val low = minOf(state.selectionStart, state.selectionEnd)
+        val high = maxOf(state.selectionStart, state.selectionEnd)
+        val singleLine = state.text.indexOf('\n', low).let { it < 0 || it >= high }
         return mapSelectedLines(state) { lines, index ->
             if (fenced.getOrElse(index) { false }) return@mapSelectedLines lines[index]
             val line = lines[index]
             if (line.isBlank()) {
                 orderedCounters.clear()
-                return@mapSelectedLines line
+                if (!singleLine) return@mapSelectedLines line
+                val indent = line.takeWhile { it == ' ' || it == '\t' }
+                return@mapSelectedLines when (type) {
+                    MarkdownListType.BULLET -> indent + "- "
+                    MarkdownListType.ORDERED -> indent + "1. "
+                    MarkdownListType.TASK -> indent + "- [ ] "
+                }
             }
             val parsed = item.matchEntire(line)
             val indent = parsed?.groupValues?.get(1) ?: line.takeWhile { it == ' ' || it == '\t' }

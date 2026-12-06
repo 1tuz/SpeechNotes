@@ -24,15 +24,20 @@ internal enum class LiveSpanKind {
 /** Style range on the source text; [end] is exclusive. */
 internal data class LiveSpan(val start: Int, val end: Int, val kind: LiveSpanKind)
 
+/** A task checkbox the display replaces with one glyph; [start] points at the source `[`. */
+internal data class TaskGlyph(val start: Int, val checked: Boolean)
+
 /**
  * Result of planning the live preview for one (source, selection) pair. [styles] may overlap (bold
  * inside a heading); [hidden] source ranges are removed from the displayed text and are disjoint and
- * sorted; [bullets] holds the source index of every `-` / `+` / `*` list marker shown as `●`.
+ * sorted; [bullets] holds the source index of every `-` / `+` / `*` list marker shown as `●`;
+ * [taskGlyphs] names the hidden `[ ]` / `[x]` boxes shown as ☐ / ☑.
  */
 internal data class LivePreviewPlan(
     val styles: List<LiveSpan>,
     val hidden: List<IntRange>,
     val bullets: List<Int>,
+    val taskGlyphs: List<TaskGlyph> = emptyList(),
 )
 
 /** Pure planner entry point without memoisation; see [MarkdownLivePreviewPlanner] for the cached path. */
@@ -40,6 +45,8 @@ internal fun planLivePreview(source: String, selectionStart: Int, selectionEnd: 
     MarkdownLivePreviewPlanner().plan(source, selectionStart, selectionEnd)
 
 private const val BULLET_CHARACTER = '●'
+private const val TASK_OPEN_BOX = '☐'
+private const val TASK_CHECKED_BOX = '☑'
 private const val MAX_CACHED_LINES = 512
 
 /**
@@ -62,6 +69,7 @@ internal class MarkdownLivePreviewPlanner {
         val styles = mutableListOf<LiveSpan>()
         val hidden = mutableListOf<IntRange>()
         val bullets = mutableListOf<Int>()
+        val glyphs = mutableListOf<TaskGlyph>()
         val revealed = mutableListOf<IntRange>()
         val from = minOf(selectionStart, selectionEnd).coerceIn(0, source.length)
         val to = maxOf(selectionStart, selectionEnd).coerceIn(0, source.length)
@@ -84,14 +92,14 @@ internal class MarkdownLivePreviewPlanner {
                     fence = null
                 }
             } else {
-                emitLine(analysis, lineStart, collapsed, revealMarkup, from, to, styles, hidden, bullets, revealed)
+                emitLine(analysis, lineStart, collapsed, revealMarkup, from, to, styles, hidden, bullets, glyphs, revealed)
             }
             if (newline == source.length) break
             lineStart = newline + 1
         }
         lastRevealedMarkup = revealed
         // Groups are collected per pattern, not left to right; the display walk needs source order.
-        return LivePreviewPlan(styles, hidden.sortedBy { it.first }, bullets)
+        return LivePreviewPlan(styles, hidden.sortedBy { it.first }, bullets, glyphs)
     }
 
     private fun emitLine(
@@ -104,6 +112,7 @@ internal class MarkdownLivePreviewPlanner {
         styles: MutableList<LiveSpan>,
         hidden: MutableList<IntRange>,
         bullets: MutableList<Int>,
+        glyphs: MutableList<TaskGlyph>,
         revealed: MutableList<IntRange>,
     ) {
         for (span in analysis.styles) styles += LiveSpan(lineStart + span.start, lineStart + span.end, span.kind)
@@ -121,6 +130,8 @@ internal class MarkdownLivePreviewPlanner {
                 if (isRevealed) revealed += IntRange(lineStart + delimiter.first, lineStart + delimiter.last)
                 else hidden += IntRange(lineStart + delimiter.first, lineStart + delimiter.last)
             }
+            val glyph = group.glyph
+            if (glyph != null && !isRevealed) glyphs += TaskGlyph(lineStart + glyph.offset, glyph.checked)
         }
     }
 
@@ -177,12 +188,14 @@ internal class MarkdownLivePreviewPlanner {
                 if (marker.value.first().isDigit()) {
                     styles += LiveSpan(markerStart, marker.range.last + 1, LiveSpanKind.LIST_ORDERED)
                 } else if (task != null) {
-                    // A task shows its checkbox instead of a bullet: marker and spacing are hidden.
+                    // The `- [x]` head is hidden and shown as one ☐ / ☑ glyph; the cursor
+                    // anywhere on the line reveals the raw source, keeping the box editable.
                     groups += MarkupGroup(
-                        markerStart,
-                        task.range.first,
-                        listOf(IntRange(markerStart, spacing.range.last)),
+                        0,
+                        line.length,
+                        listOf(IntRange(markerStart, spacing.range.last), IntRange(task.range.first, task.range.first + 2)),
                         revealAtLineEdges = true,
+                        glyph = Glyph(task.range.first, task.value[1] != ' '),
                     )
                 } else {
                     styles += LiveSpan(markerStart, markerStart + 1, LiveSpanKind.LIST_BULLET)
@@ -276,7 +289,11 @@ internal class MarkdownLivePreviewPlanner {
         val revealEnd: Int,
         val delimiters: List<IntRange>,
         val revealAtLineEdges: Boolean,
+        val glyph: Glyph? = null,
     )
+
+    /** One hidden task box rendered as a single checkbox glyph at [offset]. */
+    private class Glyph(val offset: Int, val checked: Boolean)
 
     private class FenceSignature(val character: Char, val length: Int, val blankTail: Boolean)
     private data class Fence(val character: Char, val length: Int)
@@ -343,6 +360,7 @@ internal class MarkdownLivePreviewTransformation(
         val revealedMarkup = planner.lastRevealedMarkup
         val hidden = plan.hidden
         val bullets = plan.bullets.toHashSet()
+        val glyphByStart = plan.taskGlyphs.associateBy { it.start }
         val display = StringBuilder(source.length)
         val originalToTransformed = IntArray(source.length + 1)
         val transformedToOriginal = mutableListOf<Int>()
@@ -354,8 +372,20 @@ internal class MarkdownLivePreviewTransformation(
                 continue
             }
             if (hiddenIndex < hidden.size && offset >= hidden[hiddenIndex].first) {
+                val range = hidden[hiddenIndex]
+                val glyph = glyphByStart[range.first]
+                if (glyph != null) {
+                    // One display character stands in for the whole hidden task box.
+                    transformedToOriginal += range.first
+                    display.append(if (glyph.checked) TASK_CHECKED_BOX else TASK_OPEN_BOX)
+                    originalToTransformed[range.first] = display.length - 1
+                    for (inside in range.first + 1..range.last) originalToTransformed[inside] = display.length
+                    offset = range.last + 1
+                    hiddenIndex++
+                    continue
+                }
                 val gap = display.length
-                while (offset <= hidden[hiddenIndex].last) {
+                while (offset <= range.last) {
                     originalToTransformed[offset] = gap
                     offset++
                 }

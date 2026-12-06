@@ -125,6 +125,24 @@ class MarkdownListEditorTest {
     }
 
     @Test
+    fun changeTypeStartsEachListTypeOnBlankCaretLine() {
+        val caret = EditorState("", 0, 0)
+        assertEquals("- [ ] ", MarkdownListEditor.changeType(caret, MarkdownListType.TASK).text)
+        assertEquals("- ", MarkdownListEditor.changeType(caret, MarkdownListType.BULLET).text)
+        assertEquals("1. ", MarkdownListEditor.changeType(caret, MarkdownListType.ORDERED).text)
+        val indented = MarkdownListEditor.changeType(EditorState("  ", 2, 2), MarkdownListType.TASK)
+        assertEquals("  - [ ] ", indented.text)
+        assertEquals(8, indented.selectionStart)
+    }
+
+    @Test
+    fun changeTypeSkipsBlankLinesInsideMultiLineSelection() {
+        val source = "- alpha\n\nbeta"
+        val result = MarkdownListEditor.changeType(EditorState(source, 0, source.length), MarkdownListType.TASK)
+        assertEquals("- [ ] alpha\n\n- [ ] beta", result.text)
+    }
+
+    @Test
     fun changeTypeToOrderedCreatesSequentialSiblingRuns() {
         val source = "- first\n- second\n  - nested"
         val result = MarkdownListEditor.changeType(EditorState(source, 0, source.length), MarkdownListType.ORDERED)
