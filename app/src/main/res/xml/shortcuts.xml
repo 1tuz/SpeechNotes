@@ -27,7 +27,7 @@
     <shortcut
         android:shortcutId="capture_image"
         android:enabled="true"
-        android:icon="@drawable/ic_camera_24"
+        android:icon="@drawable/ic_shortcut_camera"
         android:shortcutShortLabel="@string/shortcut_camera_short"
         android:shortcutLongLabel="@string/shortcut_camera_long">
         <intent android:action="com.example.speechnotes.action.CAPTURE_IMAGE" android:targetPackage="com.example.speechnotes" android:targetClass="com.example.speechnotes.MainActivity" />

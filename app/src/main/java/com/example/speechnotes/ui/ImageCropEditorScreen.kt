@@ -87,7 +87,7 @@ internal fun ImageCropEditorScreen(
                         rotationDelta = (rotationDelta + 90) % 360
                         selection = FULL_SELECTION
                     }) {
-                        Icon(painterResource(R.drawable.ic_rotate_90_24), contentDescription = "Повернуть фото")
+                        Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = "Повернуть фото")
                     }
                     IconButton(onClick = { rotationDelta = 0; selection = FULL_SELECTION }) {
                         Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = "Сбросить кадрирование")

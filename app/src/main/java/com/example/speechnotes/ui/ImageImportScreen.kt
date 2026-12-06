@@ -167,10 +167,10 @@ internal fun ImageImportScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onRotate, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_rotate_90_24), contentDescription = "Повернуть фото")
+                    Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = "Повернуть фото")
                 }
                 IconButton(onClick = { cropOpen = true }, enabled = sourcePreview != null, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_crop_free_24), contentDescription = "Кадрировать фото")
+                    Icon(painterResource(R.drawable.ic_crop_24), contentDescription = "Кадрировать фото")
                 }
                 IconButton(onClick = onChooseAnother, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_add_photo_alternate_24), contentDescription = "Выбрать другое фото")

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shortcut_dictation_short">Диктовка</string>
+    <string name="shortcut_dictation_short">Диктовать</string>
     <string name="shortcut_dictation_long">Начать диктовку</string>
-    <string name="shortcut_note_short">Новая заметка</string>
+    <string name="shortcut_note_short">Заметка</string>
     <string name="shortcut_note_long">Создать текстовую заметку</string>
     <string name="shortcut_search_short">Поиск</string>
     <string name="shortcut_search_long">Поиск заметок</string>
@@ -10,6 +10,6 @@
     <string name="shortcut_draft_long">Открыть сохранённый черновик</string>
     <string name="shortcut_pin_dictation">Ярлык диктовки</string>
     <string name="shortcut_pin_note">Ярлык новой заметки</string>
-    <string name="shortcut_camera_short">Камера</string>
+    <string name="shortcut_camera_short">Снять фото</string>
     <string name="shortcut_camera_long">Сфотографировать для заметки</string>
 </resources>

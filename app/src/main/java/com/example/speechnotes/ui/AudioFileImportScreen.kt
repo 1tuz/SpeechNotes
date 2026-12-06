@@ -61,6 +61,7 @@ fun AudioFileImportScreen(
     val context = LocalContext.current
     val transcriber = remember(context) { AudioFileTranscriber(context) }
     var fileName by remember { mutableStateOf<String?>(null) }
+    var fileMeta by remember { mutableStateOf<String?>(null) } // duration and size of the source file
     var status by remember { mutableStateOf("Подготовка файла…") }
     var transcript by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -70,11 +71,22 @@ fun AudioFileImportScreen(
     BackHandler(enabled = true, onBack = onClose)
     fun importUri(uri: Uri) {
         fileName = runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                else null
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndexOrThrow(OpenableColumns.SIZE)
+                if (cursor.moveToFirst()) {
+                    fileMeta = if (cursor.isNull(sizeIdx)) null else formatFileSize(cursor.getLong(sizeIdx))
+                    if (!cursor.isNull(nameIdx)) cursor.getString(nameIdx) else null
+                } else null
             }
         }.getOrNull()?.takeIf(String::isNotBlank) ?: "Аудиофайл"
+        fileMeta = runCatching {
+            val retriever = android.media.MediaMetadataRetriever()
+            retriever.setDataSource(context, uri)
+            val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            retriever.release()
+            listOfNotNull(durationMs?.let(::formatFileDuration), fileMeta).joinToString(" · ")
+        }.getOrNull() ?: fileMeta
         transcript = ""
         error = null
         busy = true
@@ -149,7 +161,9 @@ fun AudioFileImportScreen(
                 Column(Modifier.weight(1f)) {
                     Text(fileName ?: "Аудиозапись", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     Text(
-                        "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() },
+                        fileMeta?.takeIf(String::isNotBlank)?.let { meta ->
+                            "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() } + " · " + meta
+                        } ?: "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -198,3 +212,12 @@ private fun Long.formatElapsed(): String {
     val seconds = (this / 1_000L).coerceAtLeast(0L)
     return "%d:%02d".format(seconds / 60, seconds % 60)
 }
+
+/** Human-readable file size: kB below a megabyte, MB above it. */
+private fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1_000_000L -> "%.1f MB".format(bytes / 1_000_000.0)
+    else -> "%d kB".format(bytes / 1_000L)
+}
+
+/** mm:ss duration of the source audio file. */
+private fun formatFileDuration(millis: Long): String = formatElapsed(millis)

@@ -397,33 +397,61 @@ internal fun NoteEditorScreen(
                 ) {
                     Icon(painterResource(R.drawable.ic_redo_24), contentDescription = "Повторить")
                 }
-                // Inline styles make sense only for a selection; the always-visible core stays compact.
-                if (hasSelection) {
-                    IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "**") } }) {
-                        Icon(painterResource(R.drawable.ic_format_bold_24), contentDescription = "Жирный")
+                // Text styles and lists live in two compact menus, keeping the bar on one row.
+                Box {
+                    var stylesMenuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { stylesMenuOpen = true }) {
+                        Icon(painterResource(R.drawable.ic_format_size_24), contentDescription = "Текстовые стили")
                     }
-                    IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "*") } }) {
-                        Icon(painterResource(R.drawable.ic_format_italic_24), contentDescription = "Курсив")
+                    androidx.compose.material3.DropdownMenu(expanded = stylesMenuOpen, onDismissRequest = { stylesMenuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Заголовок") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_size_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { stylesMenuOpen = false; applyEdit(MarkdownInlineStyles::cycleHeading) },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Жирный") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_bold_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { stylesMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "**") } },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Курсив") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_italic_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { stylesMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "*") } },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Зачёркнутый") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_strikethrough_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { stylesMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "~~") } },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Цитата") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_quote_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { stylesMenuOpen = false; applyEdit(MarkdownInlineStyles::toggleQuote) },
+                        )
                     }
-                    IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleInline(it.text, it.selectionStart, it.selectionEnd, "~~") } }) {
-                        Icon(painterResource(R.drawable.ic_strikethrough_24), contentDescription = "Зачёркнутый")
+                }
+                Box {
+                    var listsMenuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { listsMenuOpen = true }) {
+                        Icon(painterResource(R.drawable.ic_format_list_bulleted_24), contentDescription = "Списки")
                     }
-                }
-                IconButton(onClick = { applyEdit(MarkdownInlineStyles::cycleHeading) }) {
-                    Icon(painterResource(R.drawable.ic_format_size_24), contentDescription = "Заголовок")
-                }
-                IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.BULLET) } }) {
-                    Icon(painterResource(R.drawable.ic_format_list_bulleted_24), contentDescription = "Маркированный список")
-                }
-                IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.ORDERED) } }) {
-                    Icon(painterResource(R.drawable.ic_format_list_numbered_24), contentDescription = "Нумерованный список")
-                }
-                IconButton(onClick = { applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.TASK) } }) {
-                    Icon(painterResource(R.drawable.ic_checklist_24), contentDescription = "Чек-лист")
-                }
-                if (hasSelection) {
-                    IconButton(onClick = { applyEdit(MarkdownInlineStyles::toggleQuote) }) {
-                        Icon(painterResource(R.drawable.ic_format_quote_24), contentDescription = "Цитата")
+                    androidx.compose.material3.DropdownMenu(expanded = listsMenuOpen, onDismissRequest = { listsMenuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Маркированный") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_list_bulleted_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { listsMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.BULLET) } },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Нумерованный") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_format_list_numbered_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { listsMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.ORDERED) } },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Чек-лист") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_checklist_24), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { listsMenuOpen = false; applyEdit { MarkdownInlineStyles.toggleList(it, MarkdownListType.TASK) } },
+                        )
                     }
                 }
                 IconButton(onClick = { linkOpen = true }) {
