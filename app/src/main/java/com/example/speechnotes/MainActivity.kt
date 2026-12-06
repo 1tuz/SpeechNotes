@@ -42,6 +42,8 @@ import com.example.speechnotes.ocr.OcrModelKit
 import com.example.speechnotes.imageimport.ImageImportProcessor
 import com.example.speechnotes.share.NoteSharing
 import com.example.speechnotes.share.safeFilename
+import com.example.speechnotes.speech.DictationControls
+import com.example.speechnotes.speech.DictationNotifications
 import com.example.speechnotes.speech.DictationService
 import com.example.speechnotes.speech.NoteDictationInsertion
 import com.example.speechnotes.speech.NoteDictationTargetSnapshot
@@ -55,6 +57,7 @@ import com.example.speechnotes.speech.dictionary.UserDictionaryStore
 import com.example.speechnotes.speech.languages.LanguageSelection
 import com.example.speechnotes.speech.languages.RecognitionLanguageSettings
 import com.example.speechnotes.speech.languages.RecognitionLanguages
+import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AiModelDownloadManager
 import com.example.speechnotes.speech.native.AiModelDownloadManager.Model
 import com.example.speechnotes.speech.native.DictationRecoveryJournal
@@ -190,6 +193,13 @@ class MainActivity : ComponentActivity(), AppActions {
     private var recognitionFixCounter = 0L
     /** Languages of the recording in progress; settings changes apply to the next one. */
     private var recordingLanguages = LanguageSelection.DEFAULT
+    /** Stabilized spoken-language state of the live recording, reported by the active engine. */
+    private var dictationLanguageStatus by mutableStateOf<SpeechLanguageStatus>(SpeechLanguageStatus.WaitingForSpeech)
+    /** Paused stretches of the live recording; the notification chronometer shifts by their total. */
+    private var recordingPausedTotalMillis = 0L
+    private var recordingPausedAtElapsed: Long? = null
+    /** Wall-clock anchor of the recording start: the notification chronometer counts from it. */
+    private var recordingStartedAtWallMillis = 0L
     private var recordingTarget: NoteDictationTargetSnapshot? = null
     // One spike per 250 ms of audio: with a 7 dp pitch the wave streams right-to-left at a calm
     // ~28 dp/s, so it flows smoothly instead of twitching when the user speaks continuously.
@@ -368,9 +378,14 @@ class MainActivity : ComponentActivity(), AppActions {
                 dictationPieces = splitParagraphs(corrected(text))
                 partialText = ""
                 dictationError = null
+                updateDictationNotification()
             }
 
-            override fun onLanguageDetected(languageTag: String, confidence: Int) = Unit
+            override fun onLanguageStatusChanged(status: SpeechLanguageStatus) {
+                dictationLanguageStatus = status
+                DictationNotifications.setLanguageStatus(status)
+                updateDictationNotification()
+            }
 
             override fun onLanguageFallback(languageTag: String) {
                 showMessage("Системное распознавание работает только на языке устройства")
@@ -446,6 +461,7 @@ class MainActivity : ComponentActivity(), AppActions {
             isPaused = recordingPaused,
             languages = recordingLanguages,
             supportedLanguages = supportedLanguages,
+            languageStatus = dictationLanguageStatus,
         ) else null,
         dictationError = dictationError,
         languagePickerOpen = languagePickerOpen,
@@ -537,6 +553,7 @@ class MainActivity : ComponentActivity(), AppActions {
             TranscriptPiece(paragraph, newParagraph = startsParagraph || index > 0)
         }
         dictationError = null
+        updateDictationNotification()
     }
 
     private fun copyToClipboard(text: String) {
@@ -1237,9 +1254,19 @@ class MainActivity : ComponentActivity(), AppActions {
         recordingPaused = false
         usingTinyAsr = tinyAsrEngine != null
         recordingLanguages = languageSelection
+        dictationLanguageStatus = SpeechLanguageStatus.WaitingForSpeech
+        recordingPausedTotalMillis = 0L
+        recordingPausedAtElapsed = null
+        recordingStartedAtWallMillis = System.currentTimeMillis()
+        DictationNotifications.reset()
+        DictationNotifications.setLanguageStatus(SpeechLanguageStatus.WaitingForSpeech)
+        DictationControls.onPause = { pauseRecording() }
+        DictationControls.onResume = { resumeRecording() }
+        DictationControls.onSaveStop = { finishRecording(save = true) }
         isRecording = true
         // Keeps the microphone alive when the app goes to the background; recording works without it too.
         runCatching { DictationService.start(this) }
+        updateDictationNotification()
         if (usingTinyAsr) {
             // The session takes the languages of this moment; later changes wait for the next one.
             tinyAsrEngine?.languages = languageSelection.allowed
@@ -1286,6 +1313,8 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private fun discardRecording() {
         finishRecordingHaptic()
+        DictationControls.clear()
+        DictationNotifications.clear(this)
         recordingTarget = null
         isRecording = false
         voiceActivity = false
@@ -1303,6 +1332,8 @@ class MainActivity : ComponentActivity(), AppActions {
      */
     private fun saveCompletedRecording() {
         finishRecordingHaptic()
+        DictationControls.clear()
+        DictationNotifications.clear(this)
         isRecording = false
         voiceActivity = false
         waveform.reset()
@@ -1527,6 +1558,18 @@ class MainActivity : ComponentActivity(), AppActions {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Back in the app: the mandatory foreground-service notification is enough.
+        DictationNotifications.setLiveUpdateRequested(this, false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Minimized during a live recording: ask for Live Updates (Android 16+, Samsung One UI).
+        if (isRecording && !isFinishingRecording) DictationNotifications.setLiveUpdateRequested(this, true)
+    }
+
     override fun onDestroy() {
         searchGeneration++
         titleGeneration++
@@ -1534,6 +1577,7 @@ class MainActivity : ComponentActivity(), AppActions {
         titleRequest?.let(titleHandler::removeCallbacks)
         // The recorder belongs to this activity: it always stops and saves before the activity goes.
         if (isRecording) finishRecording(save = true)
+        DictationControls.clear()
         searchHandler.removeCallbacksAndMessages(null)
         modelSizeExecutor.shutdownNow()
         imageImportExecutor.shutdownNow()
@@ -1962,13 +2006,32 @@ class MainActivity : ComponentActivity(), AppActions {
         if (!isRecording || isFinishingRecording || recordingPaused) return
         recordingPaused = true
         voiceActivity = false
+        recordingPausedAtElapsed = SystemClock.elapsedRealtime()
         if (usingTinyAsr) tinyAsrEngine?.pause() else speechEngine.pause()
+        updateDictationNotification()
     }
 
     override fun resumeRecording() {
         if (!isRecording || isFinishingRecording || !recordingPaused) return
         recordingPaused = false
+        recordingPausedAtElapsed?.let { recordingPausedTotalMillis += SystemClock.elapsedRealtime() - it }
+        recordingPausedAtElapsed = null
         if (usingTinyAsr) tinyAsrEngine?.resume() else speechEngine.resume()
+        updateDictationNotification()
+    }
+
+    /** Pushes the live state into the ongoing notification (standard system templates only). */
+    private fun updateDictationNotification() {
+        if (!isRecording || isFinishingRecording) return
+        DictationNotifications.setTranscriptTail(dictationPieces.transcriptText())
+        val pausedTotal = recordingPausedTotalMillis +
+            (recordingPausedAtElapsed?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
+        DictationNotifications.setRecordingClock(
+            startedAtWallMillis = recordingStartedAtWallMillis,
+            pausedTotalMillis = pausedTotal,
+            isPaused = recordingPaused,
+        )
+        DictationNotifications.refresh(this)
     }
 
     private fun finishRecordingHaptic() {
