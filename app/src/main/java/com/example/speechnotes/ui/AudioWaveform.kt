@@ -44,14 +44,14 @@ private const val MaxBars = 256
 /**
  * Microphone wave on a PINNED grid: the bars never move, slide or get overwritten — the whole
  * row breathes in place. The amplitude is one real signal: the newest RMS slot of
- * [WaveformHistory] measured against the quietest recent slot (an adaptive noise gate — constant
- * background hum gates to zero), smoothed with a quick-attack/slow-decay envelope. That single
- * level scales every bar together with its fixed per-bar height profile, so the row swells and
- * falls top-to-bottom in sync: loud speech makes the whole wave inflate, silence collapses it
- * back to minimum dots. A bar's width grows with its height. While [active] a frame loop captures
- * one timestamp that is read only inside the draw lambda, so every frame redraws the Canvas
- * without recomposing anything; audio pushes touch no Compose state at all. When inactive the
- * bars freeze.
+ * [WaveformHistory] normalised against the adaptive recent peak (the scheme that provably reacts
+ * to any input, including the emulator's constant-level microphone), smoothed with a
+ * quick-attack/slow-decay envelope. That single level scales every bar together with its fixed
+ * per-bar height profile, so the row swells and falls top-to-bottom in sync: loud speech makes
+ * the whole wave inflate, quiet input lets it settle low. A bar's width grows with its height.
+ * While [active] a frame loop captures one timestamp that is read only inside the draw lambda,
+ * so every frame redraws the Canvas without recomposing anything; audio pushes touch no Compose
+ * state at all. When inactive the bars freeze.
  */
 @Composable
 internal fun AudioWaveform(
@@ -92,9 +92,10 @@ internal fun AudioWaveform(
         // exp-based smoothing keeps the step size frame-rate independent.
         val rise = 1f - exp(-dt / AttackTauSeconds)
         val fall = 1f - exp(-dt / DecayTauSeconds)
-        // Master level: the newest real RMS slot gated against the quietest recent slot —
-        // background hum gates to zero, audio above the hum stands out — then smoothed here.
-        val target = if (history.count == 0) 0f else history.audioLevelAboveFloor(history.count - 1, now)
+        // Master level: the newest real RMS slot of the pipeline, normalised against the recent
+        // adaptive peak (the proven scheme that reacts to any input, including the emulator's
+        // constant-level microphone), smoothed here for the display.
+        val target = if (history.count == 0) 0f else history.levelAt(history.count - 1)
         display[0] += (target - display[0]) * (if (target > display[0]) rise else fall)
         val level = display[0].coerceIn(0f, 1f)
         for (i in 0 until barCount) {
