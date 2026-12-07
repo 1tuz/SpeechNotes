@@ -115,12 +115,11 @@ class MarkdownLivePreviewTest {
         assertTrue(hasSpan(ordered, palette.marker, "12."))
         assertEquals("1. [ ] plan", transform("1. [ ] plan", 0).text.text)
 
-        // Away from the line the box is one glyph; the caret on the line reveals the raw source.
+        // The box is always a native checkbox glyph, on any line, under any caret.
         val task = transform("- [x] done\nnext")
         assertEquals("☑ done\nnext", task.text.text)
         assertTrue(hasSpan(task, palette.marker, "☑"))
         assertTrue(planLivePreview("- [x] done", 10, 10).bullets.isEmpty())
-        assertEquals("- [x] done", transform("- [x] done", 0).text.text)
     }
 
     @Test
@@ -233,10 +232,11 @@ class MarkdownLivePreviewTest {
     }
 
     @Test
-    fun taskBoxStaysRawSourceNearTheCursor() {
+    fun taskBoxIsAlwaysANativeCheckboxEvenNearTheCursor() {
+        // The checkbox never degrades into raw `[ ]` markup: it stays a real tap target.
         val plan = planLivePreview("- [ ] buy milk", 6, 6)
-        assertTrue(plan.taskGlyphs.isEmpty())
-        assertTrue(plan.hidden.isEmpty())
+        assertEquals(listOf(TaskGlyph(2, checked = false)), plan.taskGlyphs)
+        assertTrue(IntRange(2, 4) in plan.hidden)
     }
 
     @Test

@@ -126,12 +126,19 @@ internal class MarkdownLivePreviewPlanner {
             } else {
                 selectionTo > revealStart && selectionFrom < revealEnd
             }
+            // The checkbox group never reveals its raw marker: the box is always a real
+            // M3 Checkbox rendered over the hidden range, so its state is tap-stable.
+            if (group.glyph != null) {
+                for (delimiter in group.delimiters) {
+                    hidden += IntRange(lineStart + delimiter.first, lineStart + delimiter.last)
+                }
+                glyphs += TaskGlyph(lineStart + group.glyph.offset, group.glyph.checked)
+                return
+            }
             for (delimiter in group.delimiters) {
                 if (isRevealed) revealed += IntRange(lineStart + delimiter.first, lineStart + delimiter.last)
                 else hidden += IntRange(lineStart + delimiter.first, lineStart + delimiter.last)
             }
-            val glyph = group.glyph
-            if (glyph != null && !isRevealed) glyphs += TaskGlyph(lineStart + glyph.offset, glyph.checked)
         }
     }
 
