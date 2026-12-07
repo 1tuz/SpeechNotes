@@ -332,15 +332,18 @@ internal fun NoteEditorScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 textStyle = MaterialTheme.typography.headlineSmall.copy(
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                 ),
-                singleLine = true,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner ->
                     Box {
                         if (title.isEmpty()) {
-                            Text("Название заметки", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Название заметки",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         inner()
                     }
