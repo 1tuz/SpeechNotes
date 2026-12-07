@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,12 +61,20 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.Note
 import com.example.speechnotes.R
@@ -70,6 +83,8 @@ import com.example.speechnotes.markdown.EditorState
 import com.example.speechnotes.markdown.MarkdownInlineStyles
 import com.example.speechnotes.markdown.MarkdownListEditor
 import com.example.speechnotes.markdown.MarkdownListType
+import com.example.speechnotes.markdown.TaskGlyph
+
 import com.example.speechnotes.markdown.rememberMarkdownLivePreviewPlanner
 import com.example.speechnotes.markdown.rememberMarkdownLivePreviewTransformation
 import com.example.speechnotes.speech.NoteDictationInsertion
@@ -77,6 +92,7 @@ import com.example.speechnotes.speech.NoteDictationTargetSnapshot
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private const val AUTOSAVE_DELAY_MS = 650L
 private const val UNDO_HISTORY_LIMIT = 32
@@ -127,6 +143,12 @@ internal fun NoteEditorScreen(
     // Rebuilt whenever the caret moves or the field gains/loses focus: markup beside the caret stays
     // visible only while typing here, the rest is rendered.
     val livePreview = rememberMarkdownLivePreviewTransformation(livePreviewPlanner, body.selection, revealMarkup = bodyFocused)
+    // Checkbox glyphs rendered away from the caret are tap targets that flip `[ ]` / `[x]` in the source.
+    val glyphPlan = remember(body.text, body.selection, bodyFocused) {
+        livePreviewPlanner.plan(body.text, body.selection.start, body.selection.end, revealMarkup = bodyFocused)
+    }
+    var bodyLayout by remember(note.id) { mutableStateOf<TextLayoutResult?>(null) }
+    val bodyScroll = rememberScrollState()
     var saveStatus by remember(note.id) { mutableStateOf(SaveStatus.SAVED) }
     var overflowOpen by remember(note.id) { mutableStateOf(false) }
     var deleteOpen by remember(note.id) { mutableStateOf(false) }
@@ -326,10 +348,12 @@ internal fun NoteEditorScreen(
                 },
             )
             Spacer(Modifier.height(12.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             BasicTextField(
                 value = body,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 visualTransformation = livePreview,
+                onTextLayout = { bodyLayout = it },
                 onValueChange = { value ->
                     // Enter on a list item continues the list, even when the keyboard committed an
                     // autocorrect fix in the same edit. While the keyboard is still composing, its
@@ -346,8 +370,7 @@ internal fun NoteEditorScreen(
                     }
                 },
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .focusRequester(bodyFocusRequester)
                     .onFocusChanged { bodyFocused = it.isFocused }
                     .onPreviewKeyEvent { event ->
@@ -356,19 +379,58 @@ internal fun NoteEditorScreen(
                             true
                         } else false
                     }
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(bodyScroll)
                     .padding(top = 2.dp, bottom = 12.dp),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth()) {
                         if (body.text.isEmpty()) {
-                            Text("Начните писать…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Текст заметки",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         inner()
                     }
                 },
             )
+            // Invisible tap areas exactly over the rendered checkbox glyphs; tapping flips the box
+            // in the source. Everything outside the glyphs reaches the text field untouched.
+            val density = LocalDensity.current
+            val layout = bodyLayout
+            if (layout != null) {
+                glyphPlan.taskGlyphs.forEach { glyph ->
+                    // Hidden markup before the glyph shrinks the displayed text: map source → display.
+                    val skippedBefore = glyphPlan.hidden
+                        .filter { it.last < glyph.start }
+                        .sumOf { it.last - it.first + 1 }
+                    val transformedOffset = glyph.start - skippedBefore
+                    if (transformedOffset >= layout.layoutInput.text.length) return@forEach
+                    val rect = layout.getBoundingBox(transformedOffset)
+                    val tapWidth = maxOf(with(density) { rect.width.toDp() }, 32.dp)
+                    val tapHeight = maxOf(with(density) { rect.height.toDp() }, 32.dp)
+                    Box(
+                        Modifier
+                            .offset {
+                                IntOffset(
+                                    (rect.center.x - with(density) { tapWidth.toPx() } / 2).roundToInt(),
+                                    (rect.center.y - with(density) { tapHeight.toPx() } / 2 - bodyScroll.value).roundToInt(),
+                                )
+                            }
+                            .size(tapWidth, tapHeight)
+                            .semantics {
+                                role = Role.Checkbox
+                                contentDescription = if (glyph.checked) "Снять выполнение" else "Отметить выполненной"
+                            }
+                            .clickable {
+                                applyEdit { state -> MarkdownListEditor.toggleTaskBox(state, glyph.start) ?: state }
+                            },
+                    )
+                }
+            }
+            }
             if (hasSelection) {
                 TextButton(onClick = { recognitionFixOpen = true }) {
                     Icon(painterResource(R.drawable.ic_spellcheck_24), contentDescription = null, modifier = Modifier.size(18.dp))

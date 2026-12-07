@@ -144,6 +144,24 @@ object MarkdownListEditor {
         }
     }
 
+    private val taskBoxPattern = Regex("^(\\s*)([-+*])(\\s+)\\[([ xX])\\](.*)$")
+
+    /**
+     * Flips the `[ ]` / `[x]` box whose bracket sits at [sourceOffset] (the checkbox glyph in the
+     * live preview); null when the offset is not inside a task box. Selection stays in place —
+     * the replacement is the same length.
+     */
+    fun toggleTaskBox(state: EditorState, sourceOffset: Int): EditorState? {
+        if (sourceOffset !in state.text.indices) return null
+        val start = lineStart(state.text, sourceOffset)
+        val end = lineEnd(state.text, sourceOffset)
+        val match = taskBoxPattern.matchEntire(state.text.substring(start, end)) ?: return null
+        val bracket = start + match.groupValues[1].length + match.groupValues[2].length + match.groupValues[3].length
+        if (sourceOffset !in bracket..bracket + 2) return null
+        val next = if (state.text[bracket + 1] == ' ') 'x' else ' '
+        return EditorState(state.text.replaceRange(bracket + 1, bracket + 2, next.toString()), state.selectionStart, state.selectionEnd)
+    }
+
     /** Renumbers contiguous ordered sibling runs, keeping indentation, spacing, and item bodies. */
     fun renumberOrderedLists(text: String): String {
         val lines = text.split('\n')

@@ -1,6 +1,7 @@
 package com.example.speechnotes.markdown
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MarkdownListEditorTest {
@@ -122,6 +123,20 @@ class MarkdownListEditorTest {
         val source = "- [X] first\n  * second\n    8. third"
         val result = MarkdownListEditor.changeType(EditorState(source, 0, source.length), MarkdownListType.TASK)
         assertEquals("- [X] first\n  - [ ] second\n    - [ ] third", result.text)
+    }
+
+    @Test
+    fun toggleTaskBoxFlipsCheckedStateAtBoxOffsetAndKeepsSelection() {
+        val source = "- [ ] buy milk\n- [x] done"
+        val flipped = MarkdownListEditor.toggleTaskBox(EditorState(source, 9, 9), 2)!!
+        assertEquals("- [x] buy milk\n- [x] done", flipped.text)
+        assertEquals(9, flipped.selectionStart)
+        val back = MarkdownListEditor.toggleTaskBox(flipped, 2)!!
+        assertEquals(source, back.text)
+        // Offsets outside a task box (marker start, checked-state body) do nothing.
+        assertNull(MarkdownListEditor.toggleTaskBox(EditorState(source, 0), 0))
+        assertNull(MarkdownListEditor.toggleTaskBox(EditorState(source, 0), 10))
+        assertNull(MarkdownListEditor.toggleTaskBox(EditorState(source, 0), 200))
     }
 
     @Test
