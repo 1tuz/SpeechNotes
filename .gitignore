@@ -8,3 +8,26 @@ local.properties
 native/**/.cache/
 .DS_Store
 .cxx/
+
+# Ключи подписи и секреты
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Артефакты сборки
+*.apk
+*.aab
+*.hprof
+*.log
+captures/
+.externalNativeBuild/
+
+# Python и окружения (вспомогательные скрипты)
+.venv/
+__pycache__/
+
+# Рабочие файлы ИИ-агентов и планеров
+.superpowers/
+.claude/
+.codex/
