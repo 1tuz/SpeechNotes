@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 
@@ -31,7 +32,8 @@ import com.example.speechnotes.R
  * Shared result block of both import screens (audio and image), visually matching the dictation
  * transcript container: a rounded tonal card with the "Текст заметки" header and the copy action
  * in its top-right corner (enabled only while there is text), and a frameless, scrollable editor
- * that takes all the remaining height. The caller supplies a weighted modifier.
+ * that takes all the remaining height. The caller supplies a weighted modifier. [entitySpans]
+ * highlights recognized content without changing the text itself.
  */
 @Composable
 internal fun ImportTextCard(
@@ -39,6 +41,7 @@ internal fun ImportTextCard(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Текст заметки",
+    entitySpans: List<Pair<IntRange, SpanStyle>> = emptyList(),
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -75,6 +78,8 @@ internal fun ImportTextCard(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp),
+            visualTransformation = if (entitySpans.isEmpty()) androidx.compose.ui.text.input.VisualTransformation.None
+            else EntityHighlightTransformation(entitySpans),
             placeholder = { Text("Распознанный текст появится здесь", color = scheme.onSurfaceVariant) },
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,

@@ -84,6 +84,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 incomingUri = audio.uri,
                                 onTranscript = actions::saveAudioTranscript,
                                 onClose = actions::dismissAudioImport,
+                                onEntityAction = actions::handleEntityAction,
                             )
                         }
                         key == "image-import" -> state.imageImport?.let { image ->
@@ -91,6 +92,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 state = image,
                                 ocrAvailable = state.ocrModelInstalled,
                                 qwenAvailable = state.aiModelInstalled,
+                                onEntityAction = actions::handleEntityAction,
                                 onRotate = actions::rotateImportedImage,
                                 onApplyCrop = actions::applyImportedImageCrop,
                                 onChooseAnother = actions::chooseImageFromGallery,
@@ -117,6 +119,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 onPause = actions::pauseRecording,
                                 onResume = actions::resumeRecording,
                                 onCorrectRecognition = actions::requestRecognitionFix,
+                                onEntityAction = actions::handleEntityAction,
                             )
                         }
                         key == "ai" -> state.aiReview?.let { review ->
@@ -175,6 +178,9 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 dictionaryRules = state.dictionaryRules,
                                 dictationInsertion = state.dictationInsertion,
                                 canRestoreAiOriginal = state.canRestoreAiOriginal && state.aiReview == null,
+                                entityCache = state.entityCache,
+                                onEntityAction = actions::handleEntityAction,
+                                onEntitiesResolved = actions::persistEntities,
                                 onBack = actions::backFromEditor,
                                 onSave = { title, text -> actions.saveNote(current.id, title, text) },
                                 onPinChange = { actions.setNotePinned(current.id, it) },

@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +79,11 @@ import androidx.compose.ui.unit.dp
 import com.example.speechnotes.Note
 import com.example.speechnotes.R
 import com.example.speechnotes.ai.NoteTextAction
+import com.example.speechnotes.entities.DetectedEntity
+import com.example.speechnotes.entities.ContextChip
+import com.example.speechnotes.entities.EntityCacheEntry
+import com.example.speechnotes.entities.EntityLabels
+import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.markdown.EditorState
 import com.example.speechnotes.markdown.MarkdownInlineStyles
 import com.example.speechnotes.markdown.MarkdownListEditor
@@ -91,6 +97,7 @@ import com.example.speechnotes.speech.NoteDictationTargetSnapshot
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val AUTOSAVE_DELAY_MS = 650L
@@ -114,6 +121,10 @@ internal fun NoteEditorScreen(
     dictionaryRules: List<DictionaryRule>,
     dictationInsertion: PendingNoteDictationInsertion?,
     canRestoreAiOriginal: Boolean,
+    /** Persisted entity recognition beside the note text; keeps relative dates frozen. */
+    entityCache: EntityCacheEntry?,
+    onEntityAction: (EntitySystemAction) -> Unit,
+    onEntitiesResolved: (Long, String, List<DetectedEntity>) -> Unit,
     onBack: () -> Boolean,
     onSave: (String, String) -> Boolean,
     onPinChange: (Boolean) -> Unit,
@@ -139,15 +150,38 @@ internal fun NoteEditorScreen(
     val bodyFocusRequester = remember(note.id) { FocusRequester() }
     val livePreviewPlanner = rememberMarkdownLivePreviewPlanner()
     var bodyFocused by remember(note.id) { mutableStateOf(false) }
+
+    // ---- Recognized entities ----
+    // The persisted cache answers instantly and keeps "завтра" frozen from the note's own context;
+    // the debounced live pass only runs once the text no longer matches what was cached.
+    val cachedEntities = entityCache?.takeIf { it.matches(body.text) }?.entities
+    val liveEntities = rememberDetectedEntities(body.text, enabled = cachedEntities == null)
+    val entities = cachedEntities ?: liveEntities
+    LaunchedEffect(entities, body.text) {
+        if (entities.isNotEmpty()) {
+            delay(500)
+            onEntitiesResolved(note.id, body.text, entities)
+        }
+    }
+    var tappedEntity by remember(note.id) { mutableStateOf<DetectedEntity?>(null) }
+    val entitySpans = rememberEntitySpans(entities)
+    val editorScope = rememberCoroutineScope()
+
     // Rebuilt whenever the caret moves or the field gains/loses focus: markup beside the caret stays
     // visible only while typing here, the rest is rendered.
-    val livePreview = rememberMarkdownLivePreviewTransformation(livePreviewPlanner, body.selection, revealMarkup = bodyFocused)
+    val livePreview = rememberMarkdownLivePreviewTransformation(
+        livePreviewPlanner,
+        body.selection,
+        revealMarkup = bodyFocused,
+        entitySpans = entitySpans,
+    )
     // Checkbox glyphs rendered away from the caret are tap targets that flip `[ ]` / `[x]` in the source.
     val glyphPlan = remember(body.text, body.selection, bodyFocused) {
         livePreviewPlanner.plan(body.text, body.selection.start, body.selection.end, revealMarkup = bodyFocused)
     }
     var bodyLayout by remember(note.id) { mutableStateOf<TextLayoutResult?>(null) }
     val bodyScroll = rememberScrollState()
+
     var saveStatus by remember(note.id) { mutableStateOf(SaveStatus.SAVED) }
     var overflowOpen by remember(note.id) { mutableStateOf(false) }
     var deleteOpen by remember(note.id) { mutableStateOf(false) }
@@ -208,6 +242,27 @@ internal fun NoteEditorScreen(
         val inserted = "[$label]($url)"
         val selection = if (selected.isEmpty()) TextRange(start + 1, start + 1 + label.length) else TextRange(start + inserted.length)
         changeBody(body.copy(text = body.text.replaceRange(start, end, inserted), selection = selection, composition = null))
+    }
+
+    /** Adds a checklist item at the end of the note from the entity "Создать задачу" flow. */
+    fun insertTaskLine(taskTitle: String, dueMillis: Long?) {
+        if (taskTitle.isBlank()) return
+        val dueLabel = dueMillis?.let { millis ->
+            val zone = java.time.ZoneId.systemDefault()
+            val moment = java.time.Instant.ofEpochMilli(millis).atZone(zone)
+            // Show the clock part only when the user actually picked a time, not midnight.
+            val showTime = moment.hour != 0 || moment.minute != 0
+            " (до " + EntityLabels.describe(millis, showTime, System.currentTimeMillis(), zone) + ")"
+        } ?: ""
+        val line = "- [ ] $taskTitle$dueLabel"
+        val newText = if (body.text.isBlank()) line else body.text.trimEnd('\n', ' ') + "\n\n" + line
+        changeBody(TextFieldValue(newText, TextRange(newText.length)))
+        // The new line lands at the very end: give visible feedback and bring it into view,
+        // otherwise a repeated creation looks like nothing happened.
+        editorScope.launch {
+            bodyScroll.animateScrollTo(Int.MAX_VALUE)
+            snackbarHostState.showSnackbar("Задача добавлена в конец заметки")
+        }
     }
 
     // The note parameter also changes after our own saves; adopt only genuine host-side updates
@@ -432,6 +487,42 @@ internal fun NoteEditorScreen(
                     )
                 }
             }
+            // Reading-mode tap targets over recognized entities, mirroring the checkbox glyphs.
+            // While the field is focused they stay away: caret, selection and IME behave as usual,
+            // and the chip row above the toolbar carries the actions instead.
+            if (!bodyFocused && layout != null) {
+                entities.forEach { entity ->
+                    val skippedAt = { sourceOffset: Int ->
+                        glyphPlan.hidden.filter { it.last < sourceOffset }.sumOf { it.last - it.first + 1 }
+                    }
+                    val displayStart = entity.start - skippedAt(entity.start)
+                    val displayEnd = entity.end - skippedAt(entity.end)
+                    if (displayEnd <= displayStart || displayEnd > layout.layoutInput.text.length) return@forEach
+                    val startLine = layout.getLineForOffset(displayStart)
+                    val endLine = layout.getLineForOffset((displayEnd - 1).coerceAtLeast(displayStart))
+                    for (line in startLine..endLine) {
+                        val left = layout.getLineLeft(line)
+                        val right = layout.getLineRight(line)
+                        val top = if (line == startLine) layout.getLineTop(startLine) else layout.getLineTop(line)
+                        val bottom = if (line == endLine) layout.getLineBottom(endLine) else layout.getLineBottom(line)
+                        val tapWidth = with(density) { (right - left).toDp() }.coerceAtLeast(32.dp)
+                        val tapHeight = with(density) { (bottom - top).toDp() }.coerceAtLeast(28.dp)
+                        val tapX = left * density.density
+                        val tapY = top * density.density
+                        Box(
+                            Modifier
+                                .offset {
+                                    IntOffset(tapX.roundToInt(), (tapY - bodyScroll.value).roundToInt())
+                                }
+                                .size(tapWidth, tapHeight)
+                                .semantics {
+                                    contentDescription = "Распознано: " + entity.text.take(40) + ". Открыть действия"
+                                }
+                                .clickable { tappedEntity = entity },
+                        )
+                    }
+                }
+            }
             }
             if (hasSelection) {
                 TextButton(onClick = { recognitionFixOpen = true }) {
@@ -440,6 +531,15 @@ internal fun NoteEditorScreen(
                     Text("Исправить распознавание")
                 }
             }
+            // Contextual entity chips live right above the formatting toolbar; the editor column
+            // already carries the IME insets, so the row appears above the keyboard.
+            EntityContextBar(
+                text = body.text,
+                entities = entities,
+                noteId = note.id,
+                onSystemAction = onEntityAction,
+                onCreateTask = ::insertTaskLine,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -665,6 +765,17 @@ internal fun NoteEditorScreen(
         },
         dismissButton = { TextButton(onClick = { deleteOpen = false }) { Text("Отмена") } },
     )
+    // A tap on an entity inside the reading-mode text opens the same sheet as its chip.
+    tappedEntity?.let { entity ->
+        EntityActionSheet(
+            chip = ContextChip(entity, chipHeadline(entity), chipDetail(entity, System.currentTimeMillis()), null),
+            noteId = note.id,
+            onCreateTask = ::insertTaskLine,
+            onDismiss = { tappedEntity = null },
+            onSystemAction = onEntityAction,
+            onCopy = { tappedEntity = null },
+        )
+    }
 }
 
 private fun lineStart(text: String, position: Int): Int = if (position == 0) 0 else text.lastIndexOf('\n', position - 1) + 1

@@ -348,18 +348,21 @@ internal class MarkdownLivePreviewTransformation(
     private val palette: MarkdownLivePreviewPalette,
     private val planner: MarkdownLivePreviewPlanner,
     private val revealMarkup: Boolean = true,
+    private val entitySpans: List<Pair<IntRange, SpanStyle>> = emptyList(),
 ) : VisualTransformation {
     private var cachedSource: String? = null
     private var cachedSelectionStart: Int = Int.MIN_VALUE
     private var cachedSelectionEnd: Int = Int.MIN_VALUE
     private var cachedRevealMarkup = true
+    private var cachedEntities: List<Pair<IntRange, SpanStyle>> = emptyList()
     private var cachedResult: TransformedText? = null
 
     override fun filter(text: AnnotatedString): TransformedText {
         val source = text.text
         val cached = cachedResult
         if (cached != null && cachedSource == source && cachedRevealMarkup == revealMarkup &&
-            cachedSelectionStart == selectionStart && cachedSelectionEnd == selectionEnd
+            cachedSelectionStart == selectionStart && cachedSelectionEnd == selectionEnd &&
+            cachedEntities == entitySpans
         ) {
             return cached
         }
@@ -419,6 +422,12 @@ internal class MarkdownLivePreviewTransformation(
                 val end = originalToTransformed[(range.last + 1).coerceIn(0, source.length)]
                 if (end > start) addStyle(palette.revealedMarkup, start, end)
             }
+            // Recognized entities sit on the visible text only: hidden markup collapses offsets.
+            for ((range, style) in entitySpans) {
+                val start = originalToTransformed[range.first.coerceIn(0, source.length)]
+                val end = originalToTransformed[(range.last + 1).coerceIn(0, source.length)]
+                if (end > start) addStyle(style, start, end)
+            }
         }
         val result = TransformedText(
             annotated,
@@ -428,6 +437,7 @@ internal class MarkdownLivePreviewTransformation(
         cachedSelectionStart = selectionStart
         cachedSelectionEnd = selectionEnd
         cachedRevealMarkup = revealMarkup
+        cachedEntities = entitySpans
         cachedResult = result
         return result
     }
@@ -467,6 +477,7 @@ internal fun rememberMarkdownLivePreviewTransformation(
     planner: MarkdownLivePreviewPlanner,
     selection: TextRange,
     revealMarkup: Boolean = true,
+    entitySpans: List<Pair<IntRange, SpanStyle>> = emptyList(),
 ): MarkdownLivePreviewTransformation {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -483,7 +494,7 @@ internal fun rememberMarkdownLivePreviewTransformation(
         revealedMarkup = SpanStyle(color = colors.onSurfaceVariant.copy(alpha = 0.45f)),
         codeBlock = SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceContainerHigh),
     )
-    return remember(planner, selection, palette, revealMarkup) {
-        MarkdownLivePreviewTransformation(selection.start, selection.end, palette, planner, revealMarkup)
+    return remember(planner, selection, palette, revealMarkup, entitySpans) {
+        MarkdownLivePreviewTransformation(selection.start, selection.end, palette, planner, revealMarkup, entitySpans)
     }
 }

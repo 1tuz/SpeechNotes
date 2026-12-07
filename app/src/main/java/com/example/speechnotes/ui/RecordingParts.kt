@@ -178,12 +178,20 @@ internal fun LanguageStatusLine(
 internal fun TranscriptWindow(
     state: DictationUiState,
     modifier: Modifier = Modifier,
+    entitySpans: List<Pair<IntRange, androidx.compose.ui.text.SpanStyle>> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val partialColor = scheme.onSurfaceVariant
-    val annotated = remember(state.committedText, state.partialText, partialColor) {
-        liveTranscript(state.committedText, state.partialText, partialColor)
+    val annotated = remember(state.committedText, state.partialText, partialColor, entitySpans) {
+        // The committed text is the annotated string's prefix, so recognition ranges apply as-is.
+        val base = liveTranscript(state.committedText, state.partialText, partialColor)
+        androidx.compose.ui.text.buildAnnotatedString {
+            append(base)
+            for ((range, style) in entitySpans) {
+                if (range.last < state.committedText.length) addStyle(style, range.first, range.last + 1)
+            }
+        }
     }
     var copied by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(true) }

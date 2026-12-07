@@ -38,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.speechnotes.R
+import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.speech.WaveformMeter
 import kotlinx.coroutines.delay
 
@@ -59,8 +60,13 @@ internal fun RecordingScreen(
     onResume: () -> Unit,
     /** Opens the "Исправить распознавание" sheet for the last finalized piece. */
     onCorrectRecognition: () -> Unit,
+    /** Entity actions (calendar, reminders, links) recognized in the stabilized transcript. */
+    onEntityAction: (EntitySystemAction) -> Unit,
 ) {
     BackHandler { if (!state.isFinishing) onSave() }
+    // Entities are recognized from the finalized pieces only, so partials never flicker the row.
+    val entities = rememberDetectedEntities(state.committedText)
+    val entitySpans = rememberEntitySpans(entities)
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("Диктовка") },
@@ -104,7 +110,7 @@ internal fun RecordingScreen(
                 active = !state.isPaused && !state.isFinishing,
                 height = 64.dp,
             )
-            TranscriptWindow(state, Modifier.fillMaxWidth().weight(1f))
+            TranscriptWindow(state, Modifier.fillMaxWidth().weight(1f), entitySpans = entitySpans)
             error?.let {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -131,6 +137,14 @@ internal fun RecordingScreen(
                     Text("Исправить распознавание")
                 }
             }
+            // Contextual actions for what has already been recognized, above the recording controls.
+            EntityContextBar(
+                text = state.committedText,
+                entities = entities,
+                noteId = null,
+                onSystemAction = onEntityAction,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
                 verticalAlignment = Alignment.Bottom,

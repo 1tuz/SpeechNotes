@@ -5,6 +5,8 @@ import android.net.Uri
 import com.example.speechnotes.Note
 import com.example.speechnotes.ai.NoteTextAction
 import com.example.speechnotes.ai.TextProcessingProgress
+import com.example.speechnotes.entities.EntityCacheEntry
+import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
@@ -131,6 +133,8 @@ data class AppUiState(
     val imageImport: ImageImportUiState? = null,
     val imageSourcePickerOpen: Boolean = false,
     val audioImport: AudioImportUiState? = null,
+    /** Persisted entity recognition for the open note; relative dates stay frozen at save time. */
+    val entityCache: EntityCacheEntry? = null,
 )
 
 /** Everything the screens can ask the host to do; implemented by the activity. */
@@ -218,6 +222,12 @@ interface AppActions {
     fun regenerateAiReview()
     fun resumeAiReview()
     fun cancelAiProcessing()
+
+    /** Entity contextual actions: calendar pre-fill, reminders, links, dialer, mail, maps. */
+    fun handleEntityAction(action: EntitySystemAction)
+
+    /** The editor reports freshly detected entities so they persist beside the note text. */
+    fun persistEntities(noteId: Long, text: String, entities: List<com.example.speechnotes.entities.DetectedEntity>)
 
     fun consumeMessage()
 }

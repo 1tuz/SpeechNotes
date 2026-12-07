@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
+import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AudioFileTranscriber
@@ -57,6 +58,7 @@ fun AudioFileImportScreen(
     incomingUri: Uri? = null,
     onTranscript: (String) -> Unit,
     onClose: () -> Unit,
+    onEntityAction: (EntitySystemAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -205,9 +207,18 @@ fun AudioFileImportScreen(
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             if (transcript.isNotBlank()) {
+                // Contextual actions over the stabilized transcript, above the editable result.
+                val entities = rememberDetectedEntities(transcript)
+                EntityContextBar(
+                    text = transcript,
+                    entities = entities,
+                    noteId = null,
+                    onSystemAction = onEntityAction,
+                )
                 ImportTextCard(
                     value = transcript,
                     onValueChange = { transcript = it },
+                    entitySpans = rememberEntitySpans(entities),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             } else {

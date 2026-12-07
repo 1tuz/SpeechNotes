@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
+import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.imageimport.ImageImportProcessor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,6 +56,7 @@ internal fun ImageImportScreen(
     state: ImageImportUiState,
     ocrAvailable: Boolean,
     qwenAvailable: Boolean,
+    onEntityAction: (EntitySystemAction) -> Unit,
     onRotate: () -> Unit,
     onApplyCrop: (ImageCropSelection, Int) -> Unit,
     onChooseAnother: () -> Unit,
@@ -192,9 +194,18 @@ internal fun ImageImportScreen(
 
             val recognized = state.recognizedText?.takeIf(String::isNotBlank)
             if (recognized != null) {
+                // Contextual actions over the recognized text; QR payload joins it when found.
+                val entities = rememberDetectedEntities(recognized)
+                EntityContextBar(
+                    text = recognized,
+                    entities = entities,
+                    noteId = null,
+                    onSystemAction = onEntityAction,
+                )
                 ImportTextCard(
                     value = recognized,
                     onValueChange = onTextChange,
+                    entitySpans = rememberEntitySpans(entities),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
                 if (state.originalRecognizedText != null && recognized != state.originalRecognizedText) {

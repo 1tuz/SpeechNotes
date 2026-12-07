@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity(), AppActions {
         /** Notes shorter than this are not worth a model run; their first line stands in for a title. */
         const val MIN_AUTO_TITLE_CHARS = 12
         const val TITLE_SUGGESTION_DELAY_MS = 800L
+        private const val NOTIFICATION_PARTIAL_UPDATE_INTERVAL_MS = 1_200L
     }
 
     private lateinit var repository: NoteRepository
@@ -199,6 +200,8 @@ class MainActivity : ComponentActivity(), AppActions {
     private var dictationLanguageStatus by mutableStateOf<SpeechLanguageStatus>(SpeechLanguageStatus.WaitingForSpeech)
     /** Paused stretches of the live recording; the notification chronometer shifts by their total. */
     private var recordingPausedTotalMillis = 0L
+    /** Throttle for live shade updates: partial results arrive every ~100 ms. */
+    private var lastNotificationPartialUpdate = 0L
     private var recordingPausedAtElapsed: Long? = null
     /** Wall-clock anchor of the recording start: the notification chronometer counts from it. */
     private var recordingStartedAtWallMillis = 0L
@@ -219,6 +222,13 @@ class MainActivity : ComponentActivity(), AppActions {
     private lateinit var audioImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private lateinit var cameraLauncher: androidx.activity.result.ActivityResultLauncher<Uri>
     private var capturedImageFile: File? = null
+
+    // Recognized entities: the persisted cache beside the note text and the reminder planner.
+    private lateinit var entityIndexStore: com.example.speechnotes.entities.EntityIndexStore
+    private lateinit var reminderStore: com.example.speechnotes.entities.ReminderStore
+    private var entityCache by mutableStateOf<com.example.speechnotes.entities.EntityCacheEntry?>(null)
+    private val entityPersistHandler = Handler(Looper.getMainLooper())
+    private var entityPersistRequest: Runnable? = null
 
     // The picker keeps its last directory, so several notes take one "Сохранить" each in that place.
     private val exportLauncher = registerForActivityResult(
@@ -306,6 +316,9 @@ class MainActivity : ComponentActivity(), AppActions {
         repository = NoteRepository(this)
         dictationJournal = DictationRecoveryJournal(this)
         aiUndoSnapshotStore = AiUndoSnapshotStore(this)
+        entityIndexStore = com.example.speechnotes.entities.EntityIndexStore(this)
+        reminderStore = com.example.speechnotes.entities.ReminderStore(this)
+        com.example.speechnotes.entities.ReminderStore.ensureChannel(applicationContext)
         dictionaryStore = UserDictionaryStore(this)
         languageSettings = RecognitionLanguageSettings(this)
         languageSelection = languageSettings.load()
@@ -325,6 +338,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 state.getLong(STATE_SELECTED_NOTE_ID).takeIf { id -> notes.any { it.id == id } }
             } else null
         } ?: restoredDraft?.id
+        selectedId?.let(::loadEntityCache)
         settingsPage = savedInstanceState?.getString(STATE_SETTINGS_PAGE)?.let { name ->
             SettingsPage.entries.firstOrNull { it.name == name }
         }
@@ -370,6 +384,12 @@ class MainActivity : ComponentActivity(), AppActions {
             override fun onPartialResult(text: String) {
                 partialText = text
                 dictationError = null
+                // The shade text grows during continuous speech; final segments land only on pauses.
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastNotificationPartialUpdate >= NOTIFICATION_PARTIAL_UPDATE_INTERVAL_MS) {
+                    lastNotificationPartialUpdate = now
+                    updateDictationNotification()
+                }
             }
 
             override fun onFinalResult(text: String) {
@@ -442,11 +462,22 @@ class MainActivity : ComponentActivity(), AppActions {
         val hasRestoredDraft = draftId != null
         modelSizeExecutor.execute { runCatching { ShortcutNavigation.setDraftShortcutAvailable(applicationContext, hasRestoredDraft) } }
         if (savedInstanceState == null) {
-            if (!routeIncomingImage(intent)) routeShortcut(intent)
+            if (!routeIncomingImage(intent) && !routeReminder(intent)) routeShortcut(intent)
         } else if (imageImport?.recognizedText == null) {
             // If no compact OCR result was saved, restart only after the OCR engine and models exist.
             recognizeImportedImage()
         }
+    }
+
+    /** A reminder tap routes straight into the note the reminder came from. */
+    private fun routeReminder(intent: Intent?): Boolean {
+        if (intent?.action != com.example.speechnotes.entities.ReminderReceiver.ACTION_OPEN_REMINDER) return false
+        val noteId = intent.getLongExtra(com.example.speechnotes.entities.ReminderReceiver.EXTRA_NOTE_ID, -1L)
+        if (noteId >= 0 && notes.any { it.id == noteId }) {
+            selectedId = noteId
+            settingsPage = null
+        }
+        return true
     }
 
     private fun uiState() = AppUiState(
@@ -496,6 +527,7 @@ class MainActivity : ComponentActivity(), AppActions {
         imageImport = imageImport,
         imageSourcePickerOpen = imageSourcePickerOpen,
         audioImport = audioImport,
+        entityCache = entityCache,
     )
 
     private fun showMessage(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
@@ -521,6 +553,7 @@ class MainActivity : ComponentActivity(), AppActions {
     private fun probeEngineLanguages() {
         tinyAsrEngine?.probeLanguages { reported ->
             if (isFinishing || isDestroyed) return@probeLanguages
+            Log.i(MODEL_LOG_TAG, "model decodes: ${reported.joinToString(",")}")
             val known = RecognitionLanguages.KNOWN
             val decoded = if (reported.isEmpty()) known else reported
             supportedLanguages = known.filter(decoded::contains) + decoded.filterNot(known::contains)
@@ -566,6 +599,12 @@ class MainActivity : ComponentActivity(), AppActions {
 
     override fun selectNote(id: Long) {
         selectedId = id
+        loadEntityCache(id)
+    }
+
+    /** The cached recognition is what makes relative dates stable between note visits. */
+    private fun loadEntityCache(noteId: Long) {
+        entityCache = entityIndexStore.load(noteId)
     }
 
     override fun createNote() {
@@ -575,6 +614,7 @@ class MainActivity : ComponentActivity(), AppActions {
         notes = listOf(Note(id, "", "", now)) + notes
         draftId = id
         selectedId = id
+        entityCache = null
         settingsPage = null
         aiReview = null
     }
@@ -646,13 +686,22 @@ class MainActivity : ComponentActivity(), AppActions {
                 if (generation != imageImportGeneration) { result.getOrNull()?.recycle(); return@runOnUiThread }
                 result.onSuccess { bitmap ->
                     ocrEngine.recognize(bitmap) { recognized ->
+                        // The QR payload joins the recognized text so one engine sees both sources.
+                        val qrPayload = runCatching { com.example.speechnotes.imageimport.QrDecoder.decode(bitmap) }.getOrNull()
                         bitmap.recycle()
                         if (generation != imageImportGeneration) return@recognize
+                        val ocrText = recognized.getOrNull()?.text.orEmpty()
+                        val combined = when {
+                            qrPayload.isNullOrBlank() -> ocrText
+                            ocrText.contains(qrPayload) -> ocrText
+                            ocrText.isBlank() -> "QR-код: $qrPayload"
+                            else -> "$ocrText\n\nQR-код: $qrPayload"
+                        }
                         imageImport = imageImport?.copy(
                             recognizing = false,
-                            recognizedText = recognized.getOrNull()?.text,
-                            originalRecognizedText = recognized.getOrNull()?.text,
-                            error = recognized.exceptionOrNull()?.message,
+                            recognizedText = combined,
+                            originalRecognizedText = combined,
+                            error = if (combined.isBlank()) recognized.exceptionOrNull()?.message else null,
                         )
                     }
                 }.onFailure { error -> imageImport = imageImport?.copy(recognizing = false, error = error.message ?: "Не удалось открыть изображение") }
@@ -743,6 +792,7 @@ class MainActivity : ComponentActivity(), AppActions {
             notes = candidate
             draftId = null
             selectedId = id
+            loadEntityCache(id)
             imageImport = null
             capturedImageFile?.delete()
             capturedImageFile = null
@@ -779,6 +829,7 @@ class MainActivity : ComponentActivity(), AppActions {
             notes = candidate
             draftId = null
             selectedId = id
+            loadEntityCache(id)
             audioImport = null
             updateDraftShortcut()
         }.onFailure { showMessage("Не удалось сохранить заметку: ${it.message.orEmpty()}") }
@@ -843,6 +894,7 @@ class MainActivity : ComponentActivity(), AppActions {
         }.onSuccess {
             notes = candidate
             localAiRuntime.dropNotesFromSemanticIndex(ids)
+            ids.forEach { entityIndexStore.delete(it) }
             // A note deleted from an active search list disappears from it immediately.
             searchResults = searchResults?.filterNot { it.id in ids }
             searchPreviews = searchPreviews.filterKeys { it !in ids }
@@ -914,6 +966,7 @@ class MainActivity : ComponentActivity(), AppActions {
         runCatching { languageSettings.save(resolved.allowed, resolved.startLanguage) }
             .onFailure { showMessage("Не удалось сохранить языки распознавания"); return }
         languageSelection = resolved
+        Log.i(MODEL_LOG_TAG, "languages set: ${resolved.languagesCsv} (start ${resolved.startLanguage})")
     }
 
     override fun dictionaryAdd(source: String, replacement: String): String? {
@@ -1177,6 +1230,87 @@ class MainActivity : ComponentActivity(), AppActions {
         aiJobId?.let(localAiRuntime::cancelTextProcessing)
     }
 
+    // ---- Contextual entities ----
+
+    /**
+     * One entry point for every entity-originated system action. Calendar and mail pre-fill the
+     * receiving app, so the user always confirms there; the dialer needs no permission at all.
+     */
+    override fun handleEntityAction(action: com.example.speechnotes.entities.EntitySystemAction) {
+        when (action) {
+            is com.example.speechnotes.entities.EntitySystemAction.Calendar -> {
+                val intent = Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                    .putExtra(android.provider.CalendarContract.Events.TITLE, action.title)
+                    .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, action.description)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, action.beginMillis)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, action.endMillis)
+                    .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, action.location)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                launchEntityIntent(intent, "Не найден календарь")
+            }
+            is com.example.speechnotes.entities.EntitySystemAction.Reminder -> {
+                val scheduled = reminderStore.schedule(action.timeMillis, action.label, action.noteId)
+                if (!scheduled) {
+                    showMessage("Не удалось поставить напоминание")
+                    return
+                }
+                val notificationsBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                when {
+                    notificationsBlocked -> showMessage("Напоминание установлено; разрешите уведомления, чтобы оно появилось")
+                    else -> showMessage("Напоминание установлено")
+                }
+            }
+            is com.example.speechnotes.entities.EntitySystemAction.Url -> {
+                if (action.url.isBlank()) return
+                launchEntityIntent(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)), "Нет приложения для ссылок")
+            }
+            is com.example.speechnotes.entities.EntitySystemAction.Dial -> {
+                if (action.phone.isBlank()) return
+                launchEntityIntent(
+                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + action.phone.filter { it.isDigit() || it == '+' })),
+                    "Не найдено приложение для звонков",
+                )
+            }
+            is com.example.speechnotes.entities.EntitySystemAction.Email -> {
+                if (action.to.isBlank()) return
+                launchEntityIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$action.to")), "Не найден почтовый клиент")
+            }
+            is com.example.speechnotes.entities.EntitySystemAction.Map -> {
+                if (action.query.isBlank()) return
+                launchEntityIntent(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(action.query))),
+                    "Не найдено приложение с картами",
+                )
+            }
+        }
+    }
+
+    private fun launchEntityIntent(intent: Intent, failureText: String) {
+        runCatching { startActivity(intent) }
+            .onFailure { showMessage(failureText) }
+    }
+
+    /** The editor reports fresh recognition; it persists with a debounce, off the UI thread. */
+    override fun persistEntities(noteId: Long, text: String, entities: List<com.example.speechnotes.entities.DetectedEntity>) {
+        entityPersistRequest?.let(entityPersistHandler::removeCallbacks)
+        val request = Runnable {
+            val zone = java.time.ZoneId.systemDefault()
+            val entry = com.example.speechnotes.entities.EntityCacheEntry(
+                textHash = text.hashCode(),
+                savedAtEpochMillis = System.currentTimeMillis(),
+                zoneOffsetSeconds = java.time.ZonedDateTime.now(zone).offset.totalSeconds,
+                entities = entities,
+            )
+            modelSizeExecutor.execute {
+                runCatching { entityIndexStore.save(noteId, entry) }
+                runOnUiThread { if (selectedId == noteId) entityCache = entry }
+            }
+        }
+        entityPersistRequest = request
+        entityPersistHandler.postDelayed(request, 1_200L)
+    }
+
     override fun startRecordingInNote(target: NoteDictationTargetSnapshot) = requestRecordingInNote(target)
 
     override fun consumeDictationInsertion(token: Long) {
@@ -1252,6 +1386,7 @@ class MainActivity : ComponentActivity(), AppActions {
         recordingStartHapticSent = false
         dictationPieces = emptyList()
         partialText = ""
+        lastNotificationPartialUpdate = 0L
         dictationError = null
         voiceActivity = false
         waveform.reset()
@@ -1426,7 +1561,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     .onSuccess {
                         notes = candidate
                         draftId = id
-                        if (insertionTarget == null) selectedId = id
+                        if (insertionTarget == null) { selectedId = id; loadEntityCache(id) }
                         showMessage("Запись сохранена отдельной заметкой как черновик. Завершите сохранение в редакторе.")
                     }
                     .onFailure {
@@ -1474,6 +1609,7 @@ class MainActivity : ComponentActivity(), AppActions {
         if (runCatching { dictationJournal.acknowledgeSaved(snapshot.noteId) }.getOrDefault(false)) {
             recoverySnapshot = null
             selectedId = snapshot.noteId.takeIf { id -> notes.any { it.id == id } }
+            selectedId?.let(::loadEntityCache)
         } else storageError = "Диктовка сохранена, но журнал пока не удалось очистить."
     }
 
@@ -1605,7 +1741,7 @@ class MainActivity : ComponentActivity(), AppActions {
         super.onNewIntent(intent)
         setIntent(intent)
         Diagnostics.maybeRun(applicationContext, intent)
-        if (!routeIncomingImage(intent)) routeShortcut(intent)
+        if (!routeIncomingImage(intent) && !routeReminder(intent)) routeShortcut(intent)
     }
 
     private fun routeIncomingImage(intent: Intent?): Boolean {
@@ -1669,6 +1805,7 @@ class MainActivity : ComponentActivity(), AppActions {
             } else {
                 draftId = null
                 selectedId = id
+                loadEntityCache(id)
                 updateDraftShortcut()
             }
         }.onFailure { error -> showMessage("Не удалось сохранить текст: ${error.message.orEmpty()}") }
@@ -1685,7 +1822,7 @@ class MainActivity : ComponentActivity(), AppActions {
             ShortcutNavigation.Destination.DICTATION -> requestRecording()
             ShortcutNavigation.Destination.NEW_NOTE -> createNote()
             ShortcutNavigation.Destination.SEARCH_NOTES -> { selectedId = null; settingsPage = null; searchFocusRequest++ }
-            ShortcutNavigation.Destination.CONTINUE_DRAFT -> draftId?.let { selectedId = it }
+            ShortcutNavigation.Destination.CONTINUE_DRAFT -> draftId?.let { selectedId = it; loadEntityCache(it) }
             ShortcutNavigation.Destination.CAMERA -> { selectedId = null; settingsPage = null; captureImage() }
         }
     }
@@ -2047,7 +2184,7 @@ class MainActivity : ComponentActivity(), AppActions {
     /** Pushes the live state into the ongoing notification (standard system templates only). */
     private fun updateDictationNotification() {
         if (!isRecording || isFinishingRecording) return
-        DictationNotifications.setTranscriptTail(dictationPieces.transcriptText())
+        DictationNotifications.setTranscriptTail(dictationPieces.transcriptText(), partialText)
         val pausedTotal = recordingPausedTotalMillis +
             (recordingPausedAtElapsed?.let { SystemClock.elapsedRealtime() - it } ?: 0L)
         DictationNotifications.setRecordingClock(

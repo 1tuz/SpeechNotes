@@ -74,9 +74,8 @@ object DictationNotifications {
         chronometerBaseMillis = startedAtWallMillis + pausedTotalMillis
     }
 
-    fun setTranscriptTail(committedText: String) {
-        val text = committedText.trim()
-        transcriptTail = if (text.length <= TAIL_CHARS) text else "…" + text.takeLast(TAIL_CHARS).substringAfter(' ', text)
+    fun setTranscriptTail(committedText: String, partialText: String = "") {
+        transcriptTail = transcriptTailFor(committedText, partialText, TAIL_CHARS)
     }
 
     fun setLiveUpdateRequested(context: Context, requested: Boolean) {

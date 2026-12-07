@@ -90,5 +90,7 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-task-list-items:0.32.0")
     implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.32.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // Local QR decoding on the imported image; pure Java, no transitive dependencies.
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }

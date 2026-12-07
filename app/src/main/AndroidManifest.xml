@@ -65,6 +65,11 @@
             android:exported="false"
             android:foregroundServiceType="microphone"
         />
+        <!-- Local reminders for dates recognized in notes; plain notifications, no exact-alarm permission. -->
+        <receiver
+            android:name=".entities.ReminderReceiver"
+            android:exported="false"
+        />
         <!-- Markdown files handed to other apps; no storage permission is needed for them. -->
         <provider
             android:name="androidx.core.content.FileProvider"
