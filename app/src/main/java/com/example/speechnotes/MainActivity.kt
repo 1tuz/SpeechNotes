@@ -1061,6 +1061,7 @@ class MainActivity : ComponentActivity(), AppActions {
         aiReview = AiReviewUiState(
             noteId = note.id, action = action, selection = selection, originalText = note.text,
             resultText = null, progress = null, isRunning = true, isCancelling = false, error = null, unchangedChunks = 0,
+            noteTitle = note.title,
         )
         localAiRuntime.processNoteText(source, action, jobId, checkpointMode = checkpointMode, onProgress = { progress ->
             if (generation == aiGeneration) aiReview = aiReview?.copy(progress = progress)

@@ -12,15 +12,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -558,21 +557,43 @@ internal fun NoteEditorScreen(
             )
             NoteTextAction.entries.forEach { action ->
                 ListItem(
-                    headlineContent = { Text(action.label()) },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_sparkles_24), contentDescription = null) },
-                    modifier = Modifier.clickable {
-                        improveOpen = false
-                        if (saveIfDirty()) {
-                            onImproveText(
-                                action,
-                                if (hasSelection) body.selection.min else 0,
-                                if (hasSelection) body.selection.max else 0,
-                            )
-                        }
+                    headlineContent = { Text(action.label(), style = MaterialTheme.typography.bodyLarge) },
+                    leadingContent = {
+                        Icon(painterResource(action.iconRes()), contentDescription = null, modifier = Modifier.size(24.dp))
                     },
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .clickable {
+                            improveOpen = false
+                            if (saveIfDirty()) {
+                                onImproveText(
+                                    action,
+                                    if (hasSelection) body.selection.min else 0,
+                                    if (hasSelection) body.selection.max else 0,
+                                )
+                            }
+                        },
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_sparkles_24),
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Обработка на устройстве",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     if (recognitionFixOpen) {

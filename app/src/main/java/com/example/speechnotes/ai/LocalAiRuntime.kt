@@ -55,8 +55,9 @@ enum class NoteTextAction(val instruction: String) {
     ),
     CHECKLIST(
         "Преврати перечисленные в тексте задачи и действия в Markdown чек-лист: по одной задаче в строке, " +
-            "в виде «- [ ] задача». Сохрани исходный язык, факты, имена и числа. Ничего не выдумывай. " +
-            "Верни только чек-лист без пояснений",
+            "в виде «- [ ] задача». Сохрани исходный язык, факты, имена и числа. Существующие чекбоксы и их " +
+            "состояние («[x]» — выполнено) сохраняй как есть. Не выдумывай задачи из обычных абзацев: если в " +
+            "фрагменте нет явных задач, верни фрагмент без изменений. Верни только чек-лист без пояснений",
     ),
     SHORTEN(
         "Сократи текст, сохранив главные мысли, факты, имена, числа и исходный язык. " +
@@ -159,6 +160,14 @@ class LocalAiRuntime(context: Context) : Closeable {
             submit(onResult) { error("Local AI runtime is closed.") }
             return
         }
+        // An existing Markdown structure converts into a checklist deterministically: the model
+        // would only risk dropping or retelling items. Prose extraction still goes through Qwen.
+        if (action == NoteTextAction.CHECKLIST) {
+            MarkdownChecklistConverter.tryConvert(sourceSnapshot)?.let { converted ->
+                main.post { onResult(Result.success(TextProcessingSuggestion(sourceSnapshot, converted, jobId))) }
+                return
+            }
+        }
         val control = TextJobControl()
         if (activeTextJobs.putIfAbsent(jobId, control) != null) {
             main.post { onResult(Result.failure(IllegalStateException("Эта обработка уже выполняется."))) }
@@ -221,7 +230,7 @@ class LocalAiRuntime(context: Context) : Closeable {
                             if (rejection == null) {
                                 accepted = when (action) {
                                     NoteTextAction.TITLE -> AiOutputValidator.cleanTitle(generated)?.replaceFirstChar(Char::titlecase) ?: generated
-                                    NoteTextAction.CHECKLIST -> AiOutputValidator.normalizeChecklist(AiOutputValidator.cleanOutput(generated))
+                                    NoteTextAction.CHECKLIST -> AiOutputValidator.normalizeChecklist(AiOutputValidator.cleanOutput(generated), chunk)
                                     else -> AiOutputValidator.cleanOutput(generated)
                                 }
                                 break
@@ -699,7 +708,7 @@ class LocalAiRuntime(context: Context) : Closeable {
         /** Fragments up to this size keep the model in "correct, do not retell" mode. */
         const val MAX_ATTEMPTS_PER_CHUNK = 2
         const val TITLE_SOURCE_CHARS = 1200
-        const val PROCESSING_PIPELINE_VERSION = 7
+        const val PROCESSING_PIPELINE_VERSION = 8
         const val INDEX_SCHEMA_VERSION = 3
         const val INDEX_MODEL_ID = "embeddinggemma-2-text-270m-litertlm-8c9f652-mrl256"
         /** MRL truncation of the 768-dim output to the first 256 components, re-normalized. */

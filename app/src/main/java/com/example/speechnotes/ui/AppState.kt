@@ -55,6 +55,8 @@ data class AiReviewUiState(
     val error: String?,
     /** Proofread fragments the model failed on; they stay unchanged in the result. */
     val unchangedChunks: Int,
+    /** Note title, to suppress a repeated first Markdown heading at the display level. */
+    val noteTitle: String = "",
 ) {
     /** A selection's review is a compact bottom sheet; a whole note gets the full screen. */
     val isSelection: Boolean get() = selection != null

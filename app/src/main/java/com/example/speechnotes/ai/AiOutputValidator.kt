@@ -56,21 +56,49 @@ internal object AiOutputValidator {
 
     /**
      * Checklist lines as the editor expects them: a fragment boundary can leave a list marker in
-     * front of a task ("– - [ ] …"), and empty lines between tasks carry no meaning.
+     * front of a task ("– - [ ] …"), empty lines between tasks carry no meaning, and any bracket
+     * token the model wrote ([], [-], [x]) normalizes to a proper checkbox. The checked state is
+     * inherited only from checked tasks with the same body in [source] — a prose source (no
+     * checkboxes) therefore always yields unchecked boxes, never a hallucinated "done".
      */
-    fun normalizeChecklist(output: String): String = output.lineSequence()
-        .map { line ->
-            val indent = line.takeWhile { it == ' ' || it == '\t' }
-            var body = line.drop(indent.length)
-            while (true) {
-                val next = stackedMarker.replace(body, "")
-                if (next == body) break
-                body = next
+    fun normalizeChecklist(output: String, source: String = ""): String {
+        val checkedBodies = checkedBodiesIn(source)
+        return output.lineSequence()
+            .map { line ->
+                val indent = line.takeWhile { it == ' ' || it == '\t' }
+                var body = line.drop(indent.length)
+                while (true) {
+                    val next = stackedMarker.replace(body, "")
+                    if (next == body) break
+                    body = next
+                }
+                val taskLineMatch = taskLine.matchEntire(body)
+                if (taskLineMatch == null) {
+                    indent + body.trimEnd()
+                } else {
+                    val prefix = taskLineMatch.groupValues[1]
+                    val written = taskLineMatch.groupValues[2]
+                    val tail = taskLineMatch.groupValues[3]
+                    val checked = written.equals("x", ignoreCase = true) &&
+                        tail.trim().lowercase() in checkedBodies
+                    val box = if (checked) "[x]" else "[ ]"
+                    indent + prefix + box + if (tail.isEmpty()) "" else " $tail"
+                }
             }
-            indent + body.trimEnd()
-        }
-        .filter(String::isNotEmpty)
-        .joinToString("\n")
+            .filter(String::isNotEmpty)
+            .joinToString("\n")
+    }
+
+    /** Task line after the stacked-marker cleanup: list marker, an optional box token, the body. */
+    private val taskLine = Regex("^((?:[-+*]|[0-9]{1,9}[.)])[ \\t]+)(?:\\[([^\\]]{0,3})\\][ \\t]+)?(.*)$")
+
+    /** Bodies of the source's checked tasks, normalized for case-insensitive inheritance. */
+    private fun checkedBodiesIn(source: String): Set<String> =
+        source.replace("\r\n", "\n").lineSequence()
+            .mapNotNull { line -> taskLine.matchEntire(line.trim())?.takeIf { it.groupValues[2].equals("x", true) } }
+            .map { it.groupValues[3].trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
     /**
      * A small model sometimes wraps the whole answer in a code fence it was not asked for. The fence

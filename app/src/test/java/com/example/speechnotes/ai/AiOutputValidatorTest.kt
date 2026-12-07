@@ -128,7 +128,35 @@ class AiOutputValidatorTest {
     fun checklistLosesStackedMarkersAndEmptyLines() {
         assertEquals(
             "- [ ] задача одна\n- [x] задача два\n- [ ] задача три",
-            AiOutputValidator.normalizeChecklist("- - [ ] задача одна\n\n- [x] задача два\n1. - [ ] задача три\n"),
+            AiOutputValidator.normalizeChecklist(
+                "- - [ ] задача одна\n\n- [x] задача два\n1. - [ ] задача три\n",
+                "- задача одна\n- [x] задача два",
+            ),
+        )
+    }
+
+    @Test
+    fun checklistInvalidBoxTokensNormalizeAndStateComesOnlyFromCheckedSourceTasks() {
+        // The model wrote the garbage state "[-]": every box normalizes, and since the prose
+        // source has no checked tasks at all, nothing may come out as already done.
+        val output = "- [-] Заехать в магазин\n- [x] Обсудить отпуск"
+        assertEquals(
+            "- [ ] Заехать в магазин\n- [ ] Обсудить отпуск",
+            AiOutputValidator.normalizeChecklist(output, "Сегодня с утра нужно заехать в строительный магазин."),
+        )
+        // A source that does have a checked task with the same body keeps its done state.
+        val withDone = "- [x] Обсудить отпуск"
+        assertEquals(
+            "- [ ] Заехать в магазин\n- [x] Обсудить отпуск",
+            AiOutputValidator.normalizeChecklist(output, withDone),
+        )
+    }
+
+    @Test
+    fun checklistMarkerWithoutBoxGetsAProperUncheckedBox() {
+        assertEquals(
+            "- [ ] задача без скобок",
+            AiOutputValidator.normalizeChecklist("- задача без скобок", "- [x] другая задача"),
         )
     }
 

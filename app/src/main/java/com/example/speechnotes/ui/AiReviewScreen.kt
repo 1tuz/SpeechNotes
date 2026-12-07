@@ -27,6 +27,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,14 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.speechnotes.R
-import com.example.speechnotes.ai.DiffSpan
 import com.example.speechnotes.ai.NoteTextAction
 import com.example.speechnotes.ai.TextDiff
+import com.example.speechnotes.markdown.MarkdownDiff
+import com.example.speechnotes.markdown.MarkdownDiffKind
+import com.example.speechnotes.markdown.MarkdownDiffLine
+import com.example.speechnotes.markdown.MarkdownReadingView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -171,11 +175,11 @@ private fun AiReviewFull(
     val result = state.resultText
     // Once there is something to review, show what changed rather than the untouched original.
     LaunchedEffect(result) {
-        if (result != null && tab == ReviewTab.ORIGINAL) tab = if (isTitle) ReviewTab.RESULT else ReviewTab.CHANGES
-    }
-    // A whole-note diff of a long dictation is real work: keep it off the main thread.
-    val spans by produceState<List<DiffSpan>>(emptyList(), state.originalText, result) {
-        if (result != null) value = withContext(Dispatchers.Default) { TextDiff.spans(state.originalText, result) }
+        when {
+            // A new operation starts from «Оригинал» even if the previous one ended on «Результат».
+            result == null -> tab = ReviewTab.ORIGINAL
+            tab == ReviewTab.ORIGINAL -> tab = if (isTitle) ReviewTab.RESULT else ReviewTab.CHANGES
+        }
     }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -185,44 +189,55 @@ private fun AiReviewFull(
                     Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
                 }
             },
-            actions = { ReviewStatusText(state, Modifier.padding(end = 16.dp)) },
-            // The root already pads by safeDrawing; the bar must not add the status bar twice.
+            // Дублирующий статус в углу убран: состояние видно в нижней панели действий.
             windowInsets = WindowInsets(0),
         )
-        SegmentedTabs(
-            options = tabs,
-            selected = tab,
-            onSelect = { tab = it },
-            modifier = Modifier.padding(horizontal = 16.dp),
-            label = { it.title },
-        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            tabs.forEachIndexed { index, reviewTab ->
+                // Изменения и Результат активируются, когда есть пригодный результат; Оригинал
+                // остаётся доступным всю обработку.
+                SegmentedButton(
+                    selected = tab == reviewTab,
+                    onClick = { tab = reviewTab },
+                    enabled = reviewTab == ReviewTab.ORIGINAL || result != null,
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                    label = { Text(reviewTab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
         Crossfade(targetState = tab, modifier = Modifier.weight(1f), label = "review-pane") { current ->
             SelectionContainer {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
-                ) {
-                    when (current) {
-                        ReviewTab.ORIGINAL -> Text(
-                            state.originalText,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyLarge,
+                when (current) {
+                    ReviewTab.ORIGINAL -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                    ) {
+                        MarkdownReadingView(
+                            markdown = state.originalText,
+                            suppressLeadingHeadingEqual = state.noteTitle,
                         )
-                        ReviewTab.CHANGES -> if (result == null) {
-                            ReviewProgressPlaceholder(state)
-                        } else {
-                            DiffText(spans, Modifier.fillMaxWidth(), collapseUnchanged = true)
+                    }
+                    ReviewTab.CHANGES -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                    ) {
+                        if (result != null) {
+                            MarkdownDiffView(original = state.originalText, result = result)
                         }
-                        ReviewTab.RESULT -> if (result == null) {
-                            ReviewProgressPlaceholder(state)
-                        } else if (isTitle) {
-                            Text(
-                                result,
-                                modifier = Modifier.fillMaxWidth(),
-                                style = MaterialTheme.typography.headlineSmall,
-                            )
-                        } else {
-                            Text(result, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    ReviewTab.RESULT -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                    ) {
+                        if (result != null) {
+                            if (isTitle) {
+                                Text(result, style = MaterialTheme.typography.headlineSmall)
+                            } else {
+                                MarkdownReadingView(
+                                    markdown = result,
+                                    suppressLeadingHeadingEqual = state.noteTitle,
+                                )
+                            }
                         }
                     }
                 }
@@ -239,21 +254,42 @@ private fun AiReviewFull(
                 when {
                     state.isRunning -> {
                         val progress = state.progress
-                        if (progress == null || progress.totalChunks <= 0) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else {
+                        val loading = progress == null || progress.modelLoading
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painterResource(if (loading) R.drawable.ic_memory_24 else R.drawable.ic_sparkles_24),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (loading) "Подготовка модели" else state.action.runningLabel(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    if (loading) "Загрузка Qwen в память" else "Обработка на устройстве",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            CancelProcessingButton(state.isCancelling, onCancelProcessing)
+                        }
+                        // Determinate only with the actual fragment count; no invented percentages.
+                        val determinate = !loading && progress != null && progress.totalChunks > 0
+                        if (determinate) {
                             LinearProgressIndicator(
                                 progress = { progress.completedChunks / progress.totalChunks.toFloat() },
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                        Text(
-                            processingProgressText(state),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            CancelProcessingButton(state.isCancelling, onCancelProcessing)
+                            Text(
+                                "Обработано ${progress.completedChunks} из ${progress.totalChunks}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                     }
                     state.error != null -> {
@@ -261,6 +297,15 @@ private fun AiReviewFull(
                         ReviewErrorActions(onResume, onRegenerate, onDismiss, Modifier.fillMaxWidth())
                     }
                     result != null -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_check_24),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = successColor(),
+                            )
+                            Text("Изменения готовы", style = MaterialTheme.typography.titleSmall)
+                        }
                         if (state.unchangedChunks > 0) {
                             Text(
                                 "Фрагментов оставлено без изменений: ${state.unchangedChunks}",
@@ -280,44 +325,6 @@ private fun AiReviewFull(
                     }
                 }
             }
-        }
-    }
-}
-
-/** "Готово" / "Обработка…" / "Ошибка" at the end of the top bar. */
-@Composable
-private fun ReviewStatusText(state: AiReviewUiState, modifier: Modifier = Modifier) {
-    val status = TextStyle(fontSize = 14.sp)
-    when {
-        state.isRunning -> Text("Обработка…", modifier = modifier, style = status)
-        state.resultText != null -> Text("Готово", modifier = modifier, style = status, color = successColor())
-        state.error != null -> Text("Ошибка", modifier = modifier, style = status, color = MaterialTheme.colorScheme.error)
-        // Stopped before anything was produced; the fragments already done stay resumable.
-        else -> Text("Остановлено", modifier = modifier, style = status, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Indicator plus the same wording the bottom bar shows, used while the diff panes have no result yet. */
-@Composable
-private fun ReviewProgressPlaceholder(state: AiReviewUiState) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-        Text(
-            processingProgressText(state),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (state.progress == null || state.progress.modelLoading) {
-            Text(
-                "Первый запуск занимает до минуты — модель остаётся на устройстве.",
-                modifier = Modifier.padding(horizontal = 24.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -348,16 +355,6 @@ private fun sheetProgressText(state: AiReviewUiState): String {
         "Загрузка модели Qwen…"
     } else {
         "Обработано ${progress.completedChunks} из ${progress.totalChunks}…"
-    }
-}
-
-/** The full-screen wording: model loading, chunk preparation or the fragment count. */
-private fun processingProgressText(state: AiReviewUiState): String {
-    val progress = state.progress
-    return when {
-        progress == null || progress.modelLoading -> "Загрузка модели Qwen…"
-        progress.totalChunks <= 0 -> "Подготовка фрагментов…"
-        else -> "Обработано ${progress.completedChunks} из ${progress.totalChunks} фрагментов"
     }
 }
 

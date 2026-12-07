@@ -33,18 +33,39 @@ import org.commonmark.renderer.html.HtmlRenderer
  * Offline CommonMark reading view with GFM strikethrough and task-list checkboxes.
  * Checkbox taps report a modified Markdown string; the supplied source is never rewritten in place.
  */
+/** Display-level suppression of a first heading that repeats the note title; source stays untouched. */
+fun stripLeadingHeading(markdown: String, title: String?): String {
+    if (title.isNullOrBlank()) return markdown
+    var offset = 0
+    for (line in markdown.replace("\r\n", "\n").split('\n')) {
+        if (line.isBlank()) {
+            offset += line.length + 1
+            continue
+        }
+        val heading = Regex("^ {0,3}(#{1,6})[ \\t]+(.+)$").matchEntire(line) ?: return markdown
+        if (!heading.groupValues[2].trim().equals(title.trim(), ignoreCase = true)) return markdown
+        return markdown.substring(offset + line.length).trimStart('\n')
+    }
+    return markdown
+}
+
 @Composable
 fun MarkdownReadingView(
     markdown: String,
     modifier: Modifier = Modifier,
     onMarkdownChanged: ((String) -> Unit)? = null,
+    /** Hide the first heading when it repeats the note title — display-level only. */
+    suppressLeadingHeadingEqual: String? = null,
 ) {
     val context = LocalContext.current
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     val checkedMarkColor = MaterialTheme.colorScheme.onPrimary.toArgb()
     val style = MaterialTheme.typography.bodyLarge
-    val rendered = remember(markdown) { MarkdownReadingDocument.parse(markdown) }
+    val display = remember(markdown, suppressLeadingHeadingEqual) {
+        stripLeadingHeading(markdown, suppressLeadingHeadingEqual)
+    }
+    val rendered = remember(display) { MarkdownReadingDocument.parse(display) }
 
     AndroidView(
         modifier = modifier,
@@ -55,8 +76,9 @@ fun MarkdownReadingView(
             view.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
             view.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             view.movementMethod = LinkMovementMethod.getInstance()
+            view.setTextIsSelectable(onMarkdownChanged == null)
             view.highlightColor = Color.TRANSPARENT
-            view.text = rendered.toSpanned(markdown, linkColor, checkedMarkColor, onMarkdownChanged, view.resources.displayMetrics.density)
+            view.text = rendered.toSpanned(display, linkColor, checkedMarkColor, onMarkdownChanged, view.resources.displayMetrics.density)
         },
     )
 }

@@ -70,6 +70,24 @@ enum class SaveStatus { SAVED, SAVING, ERROR }
 internal fun successColor(): Color =
     if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF93C0A6) else Color(0xFF3F6C50)
 
+/** Material Symbols Rounded icon of the operation; auto_awesome stays the generic AI marker. */
+internal fun NoteTextAction.iconRes(): Int = when (this) {
+    NoteTextAction.PROOFREAD -> R.drawable.ic_spellcheck_24
+    NoteTextAction.STRUCTURE -> R.drawable.ic_account_tree_24
+    NoteTextAction.CHECKLIST -> R.drawable.ic_checklist_24
+    NoteTextAction.SHORTEN -> R.drawable.ic_short_text_24
+    NoteTextAction.TITLE -> R.drawable.ic_title_24
+}
+
+/** The operation named as it runs («Создаём чек-лист…») for progress surfaces. */
+internal fun NoteTextAction.runningLabel(): String = when (this) {
+    NoteTextAction.PROOFREAD -> "Исправляем ошибки…"
+    NoteTextAction.STRUCTURE -> "Структурируем текст…"
+    NoteTextAction.CHECKLIST -> "Создаём чек-лист…"
+    NoteTextAction.SHORTEN -> "Сокращаем текст…"
+    NoteTextAction.TITLE -> "Создаём заголовок…"
+}
+
 /** Recording accent: a muted coral for the live indicator, the record button and the waveform. */
 @Composable
 internal fun recordingColor(): Color =
