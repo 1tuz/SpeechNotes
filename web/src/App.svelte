@@ -33,6 +33,8 @@
   let editorScreen: EditorScreen;
   let captureInput: HTMLInputElement;
   let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
+  let welcomePending = false;
+  let showWelcome = false;
   let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Быстрые подтверждения гаснут сами (как Short-снекбар Android); ошибки остаются.
@@ -117,7 +119,11 @@
       try { notes = await db.notes.toArray(); navigator.storage?.persist?.().catch(() => {}); }
       catch { error = 'Не удалось открыть локальное хранилище.'; }
     })();
-    void checkDrafts();
+    void (async () => {
+      await checkDrafts();
+      try { welcomePending = localStorage.getItem('speech-notes-models-welcome') !== 'done'; }
+      catch { welcomePending = true; }
+    })();
     return () => {
       media.removeEventListener?.('change', onSystemChange);
       attachmentVersion++;
@@ -319,6 +325,12 @@
     editorScreen?.flushPending();
     settingsView = 'main'; settings = true; creating = false;
   }
+  $: if (welcomePending && !dialog && !recording) { showWelcome = true; welcomePending = false; }
+  function finishWelcome(openModels: boolean) {
+    try { localStorage.setItem('speech-notes-models-welcome', 'done'); } catch { /* доступ к настройкам может быть отключён */ }
+    showWelcome = false;
+    if (openModels) { settings = true; settingsView = 'models'; }
+  }
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || dialog || recording) return;
     if (event.key === 'Escape' && creating) { creating = false; event.preventDefault(); return; }
@@ -412,6 +424,19 @@
     {/if}
   </main>
 </div>
+
+{#if showWelcome}
+  <div class="dialog-scrim" role="presentation">
+    <div class="dialog welcome-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-description">
+      <h2 id="welcome-title">Модели для Speech Notes</h2>
+      <p id="welcome-description">Для распознавания речи и текста на изображениях, а также AI-действий нужны локальные модели. Выберите нужные и скачайте их сейчас или вернитесь к этому позже в настройках.</p>
+      <div class="dialog-actions">
+        <button on:click={() => finishWelcome(false)}>Позже</button>
+        <button on:click={() => finishWelcome(true)}>Выбрать модели</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if dialog}
   <div class="dialog-scrim" role="presentation" on:click|self={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>

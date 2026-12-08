@@ -165,15 +165,17 @@
     {:else if isVideo()}<!-- svelte-ignore a11y_media_has_caption: user-provided videos have no caption source -->
 <video controls src={attachmentUrl}></video>
     {:else}
-      <div class="player-slot"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} /></div>
+      <div class="audio-group"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} />
+        <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
+      </div>
     {/if}
-    <a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>
+    {#if isImage() || isVideo()}<a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>{/if}
     {#if isImage()}
       <div class="transcription-controls"><button class="transcribe-button" disabled={ocrBusy} on:click={runOcr}>{ocrBusy ? 'Распознавание…' : 'Распознать текст'}</button>{#if ocrStatus}<span role="status">{ocrStatus}</span>{/if}</div>
       {#if ocrResult}<section class="transcription-result" aria-label="Результат распознавания изображения"><h2>Текст изображения</h2><p>{ocrResult}</p><button class="transcribe-button" on:click={() => insertResult(ocrResult)}>Добавить в заметку</button></section>{/if}
     {/if}
     {#if isAudio()}
-      <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
+      {#if isVideo()}<div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>{/if}
       {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
     {/if}
   {/if}

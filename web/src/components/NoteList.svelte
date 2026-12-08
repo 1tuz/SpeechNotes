@@ -41,6 +41,7 @@
     <input aria-label="Поиск заметок" title="Поиск заметок (Ctrl или ⌘ + F)" placeholder="Поиск заметок" value={query} on:input={(e) => onSearch(e.currentTarget.value)} />
     {#if query}<button class="icon" aria-label="Очистить поиск" title="Очистить поиск" on:click={() => onSearch('')}><Icon name="close" /></button>{/if}
   </div>
+  <a class="icon repo-link" href="https://github.com/1tuz/SpeechNotes" target="_blank" rel="noopener noreferrer" aria-label="Репозиторий Speech Notes на GitHub" title="Репозиторий на GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-1.9c-3.14.68-3.8-1.33-3.8-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.68.08-.68 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.39-1.22.7-1.5-2.5-.29-5.14-1.25-5.14-5.57 0-1.23.44-2.24 1.16-3.03-.12-.29-.5-1.44.11-2.99 0 0 .95-.3 3.1 1.16a10.8 10.8 0 0 1 5.64 0c2.15-1.46 3.1-1.16 3.1-1.16.61 1.55.23 2.7.11 2.99.72.79 1.16 1.8 1.16 3.03 0 4.33-2.64 5.28-5.16 5.56.4.35.76 1.04.76 2.1v2.71c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z" /></svg></a>
   <button class="icon" aria-label="Настройки" title="Настройки" on:click={onSettings}><Icon name="settings" /></button>
 </header>
 <div class="list">
