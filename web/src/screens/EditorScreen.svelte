@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import Icon from '../Icon.svelte';
+  import MarkdownEditor from '../markdown/MarkdownEditor.svelte';
+  import { actions, type EditorAction } from '../markdown/commands';
+  import { attachments } from '../attachments';
+  import type { Note } from '../notes';
+
+  export let note: Note;
+  export let attachmentUrl = '';
+  export let saveState: 'saving' | 'saved' | 'error' = 'saved';
+  export let onBack: () => void = () => {};
+  export let onUpdate: (field: 'title' | 'text', value: string) => void = () => {};
+  export let onRemove: () => void = () => {};
+  export let onExport: () => void = () => {};
+  export let onError: (message: string) => void = () => {};
+
+  let editorRef: MarkdownEditor;
+  let hasSelection = false;
+  let editorMenu = false;
+  let linkMenu = false;
+  let linkHref = '';
+  let titleInput: HTMLTextAreaElement;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingMarkdown: string | null = null;
+  let ocrBusy = false;
+  let ocrStatus = '';
+  let ocrResult = '';
+  let transcribing = false;
+  let transcriptionStatus = '';
+  let transcriptionResult = '';
+  let alive = true;
+
+  const isImage = () => note.attachment?.type.startsWith('image/') ?? false;
+  const isVideo = () => note.attachment?.type.startsWith('video/') ?? false;
+  const isAudio = () => Boolean(note.audio) || note.attachment?.type.startsWith('audio/') || note.attachment?.type.startsWith('video/');
+
+  onMount(() => { autoGrowTitle(); });
+  onDestroy(() => { alive = false; if (saveTimer) clearTimeout(saveTimer); });
+
+  function autoGrowTitle() {
+    if (!titleInput) return;
+    titleInput.style.height = 'auto';
+    titleInput.style.height = `${titleInput.scrollHeight}px`;
+  }
+  function changeTitle(value: string) {
+    onUpdate('title', value);
+    autoGrowTitle();
+  }
+  function onMarkdown(markdown: string) {
+    pendingMarkdown = markdown;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = undefined; if (alive) onUpdate('text', markdown); }, 300);
+  }
+  function flushPending() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+      if (pendingMarkdown !== null && alive) onUpdate('text', pendingMarkdown);
+    }
+    pendingMarkdown = null;
+  }
+  function run(action: EditorAction) {
+    editorRef?.run(action);
+    if (linkMenu) { linkMenu = false; linkHref = ''; }
+  }
+  function applyLink() {
+    if (!linkHref.trim()) run(actions.unlink);
+    else run(actions.link(linkHref.trim()));
+    linkMenu = false; linkHref = '';
+  }
+  async function runOcr() {
+    if (ocrBusy || !note.attachment) return;
+    ocrBusy = true; ocrResult = '';
+    try {
+      const image = await attachments.get(note.attachment);
+      const { recognizeImage } = await import('../ocr');
+      ocrResult = await recognizeImage(image, (value) => (ocrStatus = value));
+      ocrStatus = ocrResult ? 'Распознавание завершено' : 'Текст не найден';
+    } catch (reason) {
+      ocrStatus = '';
+      onError(reason instanceof Error ? `Не удалось распознать изображение: ${reason.message}` : 'Не удалось распознать изображение.');
+    } finally { ocrBusy = false; }
+  }
+  async function transcribe() {
+    if (transcribing) return;
+    transcribing = true; transcriptionResult = '';
+    try {
+      const audio = note.attachment ? await attachments.get(note.attachment) : note.audio;
+      if (!audio) throw new Error('Аудиозапись не найдена.');
+      const { transcribeFile } = await import('../transcription');
+      transcriptionResult = await transcribeFile(audio, (value) => (transcriptionStatus = value));
+      transcriptionStatus = transcriptionResult ? 'Распознавание завершено' : 'Речь не обнаружена';
+    } catch (reason) {
+      transcriptionStatus = '';
+      onError(reason instanceof Error ? reason.message : 'Не удалось распознать аудио.');
+    } finally { transcribing = false; }
+  }
+  function insertResult(result: string) {
+    if (!result) return;
+    const markdown = editorRef?.markdown() ?? note.text;
+    const next = [markdown.trimEnd(), result].filter(Boolean).join('\n\n');
+    if (editorRef) editorRef.replaceText(next);
+    else onUpdate('text', next);
+    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = '';
+  }
+  $: note.id, resetPanels();
+  function resetPanels() {
+    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = '';
+    hasSelection = false; editorMenu = false; linkMenu = false;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined; }
+    pendingMarkdown = null;
+    void editorRef?.replaceText(note.text);
+  }
+</script>
+
+<header class="editor-top">
+  <button class="icon back" aria-label="Назад" on:click={() => { flushPending(); onBack(); }}><Icon name="arrow_back" /></button>
+  <span class="editor-label"><span class="saved" class:save-error={saveState === 'error'}>{#if saveState === 'saved'}<Icon name="check_circle" /> Сохранено{:else if saveState === 'saving'}Сохранение{:else}Ошибка сохранения{/if}</span></span>
+  <button class="icon" aria-label="Копировать" title="Копировать" disabled={!note.text && !pendingMarkdown} on:click={() => { flushPending(); navigator.clipboard.writeText(editorRef?.markdown() ?? note.text).catch(() => onError('Не удалось скопировать текст.')); }}><Icon name="content_copy" /></button>
+  <button class="icon" aria-label="Экспортировать" title="Экспортировать" on:click={() => { flushPending(); onExport(); }}><Icon name="download" /></button>
+  <div class="editor-menu">
+    <button class="icon" aria-label="Действия с заметкой" aria-expanded={editorMenu} on:click={() => editorMenu = !editorMenu}><Icon name="more_vert" /></button>
+    {#if editorMenu}<div class="popup"><button on:click={() => { editorMenu = false; onRemove(); }}>Удалить</button></div>{/if}
+  </div>
+</header>
+<div class="editor">
+  <textarea class="title" bind:this={titleInput} rows="1" aria-label="Название заметки" placeholder="Название заметки" value={note.title} on:input={(e) => changeTitle(e.currentTarget.value)}></textarea>
+  {#if attachmentUrl}
+    {#if isImage()}<img class="attachment-image" src={attachmentUrl} alt={note.attachment?.name || 'Изображение'} />
+    {:else if isVideo()}<!-- svelte-ignore a11y_media_has_caption: user-provided videos have no caption source -->
+<video controls src={attachmentUrl}></video>
+    {:else}
+      <audio controls src={attachmentUrl}></audio>
+    {/if}
+    <a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>
+    {#if isImage()}
+      <div class="transcription-controls"><button class="transcribe-button" disabled={ocrBusy} on:click={runOcr}>{ocrBusy ? 'Распознавание…' : 'Распознать текст'}</button>{#if ocrStatus}<span role="status">{ocrStatus}</span>{/if}</div>
+      {#if ocrResult}<section class="transcription-result" aria-label="Результат распознавания изображения"><h2>Текст изображения</h2><p>{ocrResult}</p><button class="transcribe-button" on:click={() => insertResult(ocrResult)}>Добавить в заметку</button></section>{/if}
+    {/if}
+    {#if isAudio()}
+      <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
+      {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
+    {/if}
+  {/if}
+  <div class="md-editor">
+    <MarkdownEditor bind:this={editorRef} value={note.text} onChange={onMarkdown} onSelection={(value) => hasSelection = value} />
+  </div>
+  <div class="editor-toolbar" aria-label="Форматирование">
+    <button class="icon" aria-label="Отменить" title="Отменить" on:mousedown|preventDefault on:click={() => run(actions.undo)}><Icon name="undo" /></button>
+    <button class="icon" aria-label="Повторить" title="Повторить" on:mousedown|preventDefault on:click={() => run(actions.redo)}><Icon name="redo" /></button>
+    <span class="toolbar-divider"></span>
+    {#each [{ label: 'H1', action: actions.h1 }, { label: 'H2', action: actions.h2 }, { label: 'H3', action: actions.h3 }] as heading}
+      <button class="icon heading" aria-label={`Заголовок ${heading.label}`} title={`Заголовок ${heading.label}`} on:mousedown|preventDefault on:click={() => run(heading.action)}><span class="heading-label">{heading.label}</span></button>
+    {/each}
+    <button class="icon" aria-label="Маркированный список" title="Маркированный список" on:mousedown|preventDefault on:click={() => run(actions.bullet)}><Icon name="format_list_bulleted" /></button>
+    <button class="icon" aria-label="Нумерованный список" title="Нумерованный список" on:mousedown|preventDefault on:click={() => run(actions.ordered)}><Icon name="format_list_numbered" /></button>
+    <button class="icon" aria-label="Контрольный список" title="Контрольный список" on:mousedown|preventDefault on:click={() => run(actions.tasks)}><Icon name="checklist" /></button>
+    <button class="icon" aria-label="Цитата" title="Цитата" on:mousedown|preventDefault on:click={() => run(actions.quote)}><Icon name="format_quote" /></button>
+    <span class="toolbar-divider"></span>
+    <button class="icon" aria-label="Полужирный" title="Полужирный" disabled={!hasSelection} on:mousedown|preventDefault on:click={() => run(actions.bold)}><Icon name="format_bold" /></button>
+    <button class="icon" aria-label="Курсив" title="Курсив" disabled={!hasSelection} on:mousedown|preventDefault on:click={() => run(actions.italic)}><Icon name="format_italic" /></button>
+    <button class="icon" aria-label="Зачёркнутый" title="Зачёркнутый" disabled={!hasSelection} on:mousedown|preventDefault on:click={() => run(actions.strike)}><Icon name="format_strikethrough" /></button>
+    <button class="icon" aria-label="Код" title="Код" disabled={!hasSelection} on:mousedown|preventDefault on:click={() => run(actions.code)}><Icon name="code" /></button>
+    <div class="link-host">
+      <button class="icon" aria-label="Ссылка" title="Ссылка" disabled={!hasSelection} aria-expanded={linkMenu} on:mousedown|preventDefault on:click={() => { linkMenu = !linkMenu; linkHref = ''; }}><Icon name="link" /></button>
+      {#if linkMenu}<div class="link-popup"><input aria-label="Адрес ссылки" placeholder="https://" bind:value={linkHref} on:keydown={(e) => { if (e.key === 'Enter') applyLink(); }} /><button class="link-ok" on:click={applyLink}>Готово</button></div>{/if}
+    </div>
+  </div>
+</div>

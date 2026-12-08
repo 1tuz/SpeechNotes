@@ -14,9 +14,12 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@material/web": "^2.5.0",
+    "@milkdown/kit": "^7.24.0",
     "@paddleocr/paddleocr-js": "^0.4.2",
     "dexie": "^4.4.7",
+    "diff": "^9.0.0",
     "fflate": "^0.8.4",
     "svelte": "^5.60.2"
   },

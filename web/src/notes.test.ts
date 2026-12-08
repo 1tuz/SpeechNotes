@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sortedNotes, notePreview, generatedTitle } from './notes';
+import { sortedNotes, notePreview, generatedTitle, previewText } from './notes';
 
 describe('notes', () => {
   it('places pinned notes first and sorts each group by newest', () => {
@@ -11,6 +11,18 @@ describe('notes', () => {
   });
   it('does not cut a generated title in the middle of a word', () => {
     expect(generatedTitle('Один два три четыре', 11)).toBe('Один два…');
+  });
+});
+
+describe('previewText', () => {
+  it('strips heading markers and converts list markers to glyphs', () => {
+    expect(previewText('## Купить молоко\n\n* [x] Купить хлеб\n- обычный пункт\n2. нумерованный')).toBe('Купить молоко\n\n☑ Купить хлеб\n● обычный пункт\n2. нумерованный');
+  });
+  it('strips inline styles, quotes and links', () => {
+    expect(previewText('# Заголовок\n\n> Цитата с **жирным** и *курсивом*\n[Ссылка](https://example.com)')).toBe('Заголовок\n\nЦитата с жирным и курсивом\nСсылка');
+  });
+  it('keeps cyrillic words intact when stripping markers', () => {
+    expect(previewText('- [ ] Позвонить маме')).toBe('☐ Позвонить маме');
   });
 });
 
