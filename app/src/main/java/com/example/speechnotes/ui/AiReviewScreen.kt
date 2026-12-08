@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
@@ -57,6 +58,7 @@ import com.example.speechnotes.markdown.MarkdownDiffLine
 import com.example.speechnotes.markdown.MarkdownReadingView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.annotation.StringRes
 
 /**
  * Review of one AI operation before it touches the note. Whole-note operations open a full screen
@@ -82,10 +84,10 @@ internal fun AiReviewScreen(
 }
 
 /** The three panes of the full-screen review; TITLE never changes the text, so it has no "Изменения". */
-private enum class ReviewTab(val title: String) {
-    ORIGINAL("Оригинал"),
-    CHANGES("Изменения"),
-    RESULT("Результат"),
+private enum class ReviewTab(@StringRes val titleRes: Int) {
+    ORIGINAL(R.string.ai_tab_original),
+    CHANGES(R.string.ai_tab_changes),
+    RESULT(R.string.ai_tab_result),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,7 +106,7 @@ private fun AiReviewSheet(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(state.action.label(), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(state.action.labelRes()), style = MaterialTheme.typography.titleLarge)
             val result = state.resultText
             when {
                 state.isRunning -> {
@@ -146,13 +148,13 @@ private fun AiReviewSheet(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onDismiss) { Text("Отмена") }
+                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                         Spacer(Modifier.width(8.dp))
-                        Button(onClick = onApply) { Text("Применить") }
+                        Button(onClick = onApply) { Text(stringResource(R.string.common_apply)) }
                     }
                 }
                 else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Отмена") }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                 }
             }
         }
@@ -183,10 +185,10 @@ private fun AiReviewFull(
     }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(state.action.label(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(stringResource(state.action.labelRes()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = onDismiss) {
-                    Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
+                    Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = stringResource(R.string.common_back))
                 }
             },
             // Дублирующий статус в углу убран: состояние видно в нижней панели действий.
@@ -201,7 +203,7 @@ private fun AiReviewFull(
                     onClick = { tab = reviewTab },
                     enabled = reviewTab == ReviewTab.ORIGINAL || result != null,
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-                    label = { Text(reviewTab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text(stringResource(reviewTab.titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
         }
@@ -265,11 +267,11 @@ private fun AiReviewFull(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (loading) "Подготовка модели" else state.action.runningLabel(),
+                                    if (loading) stringResource(R.string.ai_progress_preparing) else stringResource(state.action.runningLabelRes()),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
-                                    if (loading) "Загрузка Qwen в память" else "Обработка на устройстве",
+                                    if (loading) stringResource(R.string.ai_progress_loading) else stringResource(R.string.ai_progress_ondevice),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -284,7 +286,7 @@ private fun AiReviewFull(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                "Обработано ${progress.completedChunks} из ${progress.totalChunks}",
+                                stringResource(R.string.ai_progress_chunks, progress.completedChunks, progress.totalChunks),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -304,24 +306,24 @@ private fun AiReviewFull(
                                 modifier = Modifier.size(20.dp),
                                 tint = successColor(),
                             )
-                            Text("Изменения готовы", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.ai_result_ready), style = MaterialTheme.typography.titleSmall)
                         }
                         if (state.unchangedChunks > 0) {
                             Text(
-                                "Фрагментов оставлено без изменений: ${state.unchangedChunks}",
+                                stringResource(R.string.ai_unchanged_chunks, state.unchangedChunks),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onDismiss) { Text("Отмена") }
+                            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                             Spacer(Modifier.width(8.dp))
-                            Button(onClick = onApply) { Text("Применить") }
+                            Button(onClick = onApply) { Text(stringResource(R.string.common_apply)) }
                         }
                     }
                     else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text("Закрыть") }
-                        TextButton(onClick = onResume) { Text("Продолжить") }
+                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                        TextButton(onClick = onResume) { Text(stringResource(R.string.common_continue)) }
                     }
                 }
             }
@@ -333,7 +335,7 @@ private fun AiReviewFull(
 @Composable
 private fun CancelProcessingButton(isCancelling: Boolean, onCancelProcessing: () -> Unit) {
     TextButton(onClick = onCancelProcessing, enabled = !isCancelling) {
-        Text(if (isCancelling) "Отмена…" else "Отмена")
+        Text(if (isCancelling) stringResource(R.string.common_canceling) else stringResource(R.string.common_cancel))
     }
 }
 
@@ -342,19 +344,20 @@ private fun CancelProcessingButton(isCancelling: Boolean, onCancelProcessing: ()
 @Composable
 private fun ReviewErrorActions(onResume: () -> Unit, onRegenerate: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        TextButton(onClick = onResume) { Text("Продолжить") }
-        TextButton(onClick = onRegenerate) { Text("Повторить") }
-        TextButton(onClick = onDismiss) { Text("Закрыть") }
+        TextButton(onClick = onResume) { Text(stringResource(R.string.common_continue)) }
+        TextButton(onClick = onRegenerate) { Text(stringResource(R.string.common_retry)) }
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
     }
 }
 
 /** «Загрузка модели Qwen…» until the first fragment is done, then «Обработано N из M…». */
+@Composable
 private fun sheetProgressText(state: AiReviewUiState): String {
     val progress = state.progress
     return if (progress == null || progress.modelLoading) {
-        "Загрузка модели Qwen…"
+        stringResource(R.string.ai_loading_qwen)
     } else {
-        "Обработано ${progress.completedChunks} из ${progress.totalChunks}…"
+        stringResource(R.string.ai_progress_chunks_more, progress.completedChunks, progress.totalChunks)
     }
 }
 

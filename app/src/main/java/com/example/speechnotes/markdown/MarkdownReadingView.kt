@@ -1,5 +1,6 @@
 package com.example.speechnotes.markdown
 
+import com.example.speechnotes.R
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -78,7 +79,7 @@ fun MarkdownReadingView(
             view.movementMethod = LinkMovementMethod.getInstance()
             view.setTextIsSelectable(onMarkdownChanged == null)
             view.highlightColor = Color.TRANSPARENT
-            view.text = rendered.toSpanned(display, linkColor, checkedMarkColor, onMarkdownChanged, view.resources.displayMetrics.density)
+            view.text = rendered.toSpanned(display, linkColor, checkedMarkColor, onMarkdownChanged, view.resources.displayMetrics.density, context)
         },
     )
 }
@@ -100,7 +101,7 @@ internal data class MarkdownReadingDocument(
         return source.replaceRange(checkedIndex, checkedIndex + 1, next.toString())
     }
 
-    fun toSpanned(source: String, checkColor: Int, checkedMarkColor: Int, onChanged: ((String) -> Unit)?, density: Float): Spanned {
+    fun toSpanned(source: String, checkColor: Int, checkedMarkColor: Int, onChanged: ((String) -> Unit)?, density: Float, context: android.content.Context): Spanned {
         val parsed = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
         if (taskMarkers.isEmpty()) return parsed
         val result = SpannableString(parsed)
@@ -109,7 +110,7 @@ internal data class MarkdownReadingDocument(
             val position = result.indexOf(TASK_PLACEHOLDER, searchFrom)
             if (position >= 0) {
                 result.setSpan(TaskCheckboxSpan(task.checked, checkColor, checkedMarkColor, density), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                result.setSpan(TtsSpan.TextBuilder(if (task.checked) "Задача выполнена" else "Задача не выполнена").build(), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                result.setSpan(TtsSpan.TextBuilder(context.getString(if (task.checked) R.string.editor_checklist_undone_cd else R.string.editor_checklist_done_cd)).build(), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (onChanged != null) {
                     result.setSpan(object : ClickableSpan() {
                         override fun onClick(widget: android.view.View) {

@@ -1,6 +1,7 @@
 package com.example.speechnotes.speech.dictionary
 
 import android.content.Context
+import com.example.speechnotes.R
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
@@ -72,6 +73,7 @@ internal object DictionaryCodec {
  * thin thread-safe wrapper with atomic writes, mirroring DictationRecoveryJournal.
  */
 class UserDictionaryStore(context: Context) {
+    private val appContext = context.applicationContext
     private val lock = Any()
     private val file = File(context.applicationContext.filesDir, FILENAME)
 
@@ -195,7 +197,7 @@ class UserDictionaryStore(context: Context) {
     /** Atomic write via tmp file + fsync + ATOMIC_MOVE; the snapshot is swapped only on success. */
     private fun writeLocked(rules: List<DictionaryRule>) {
         file.parentFile?.let { parent ->
-            check(parent.exists() || parent.mkdirs()) { "Не удалось создать каталог словаря." }
+            check(parent.exists() || parent.mkdirs()) { appContext.getString(R.string.dict_store_dir_failed) }
         }
         preserveUnreadable()
         val temporary = File(file.parentFile, "${file.name}.tmp")
@@ -223,7 +225,7 @@ class UserDictionaryStore(context: Context) {
             )
         } catch (error: Exception) {
             temporary.delete()
-            throw IllegalStateException("Не удалось сохранить пользовательский словарь.", error)
+            throw IllegalStateException(appContext.getString(R.string.dict_store_save_failed), error)
         }
         current = rules
     }

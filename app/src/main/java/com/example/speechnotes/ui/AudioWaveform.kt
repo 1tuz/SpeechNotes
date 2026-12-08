@@ -1,8 +1,10 @@
 package com.example.speechnotes.ui
 
+import com.example.speechnotes.R
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
@@ -74,8 +76,9 @@ internal fun AudioWaveform(
             }
         }
     }
+    val levelDescription = stringResource(R.string.waveform_level_cd)
     Canvas(
-        modifier.height(height).semantics { contentDescription = "Уровень входящего звука" },
+        modifier.height(height).semantics { contentDescription = levelDescription },
     ) {
         val pitchPx = BarPitch.toPx()
         val minWidthPx = BarMinWidth.toPx()

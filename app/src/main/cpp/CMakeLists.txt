@@ -4,6 +4,10 @@ project(speechnotes_native LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Shared cross-platform speaker clustering core; JNI is only the Android adapter.
+add_library(speaker_cluster_jni SHARED diarization/speaker_cluster.cpp diarization/speaker_cluster_jni.cpp)
+target_compile_options(speaker_cluster_jni PRIVATE -Wall -Wextra -Werror)
+
 # ---- Speech recognition: tinyasr JNI over the pinned static Rust library ----
 if(DEFINED TINYASR_STATIC_LIBRARY)
     if(NOT EXISTS "${TINYASR_STATIC_LIBRARY}")

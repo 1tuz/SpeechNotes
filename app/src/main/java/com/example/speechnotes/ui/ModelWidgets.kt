@@ -96,6 +96,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -132,25 +133,25 @@ internal fun ModelOnboardingDialog(
     val totalBytes = cards.sumOf { it.expectedSizeBytes ?: it.installedSizeBytes ?: 0L }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text(if (allModelsInstalled) "Модели установлены" else "Загрузите модели") },
+        title = { Text(if (allModelsInstalled) stringResource(R.string.onboarding_title_installed) else stringResource(R.string.onboarding_title_download)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    if (allModelsInstalled) "Диктовка, улучшение текста и поиск по смыслу готовы к работе без интернета."
-                    else "Модели работают только на устройстве. Заметки, редактор и обычный поиск доступны и без них.",
+                    if (allModelsInstalled) stringResource(R.string.onboarding_subtitle_ready)
+                    else stringResource(R.string.onboarding_subtitle_offline),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 cards.forEach { ModelOnboardingRow(it, enabled = !busy) }
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Text("Оформление", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.settings_section_appearance), style = MaterialTheme.typography.titleSmall)
                 ThemeModeControls(themeMode, onThemeModeChange)
                 ListItem(
-                    headlineContent = { Text("Динамические цвета") },
-                    supportingContent = { Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Цвета обоев системы" else "Доступно с Android 12") },
+                    headlineContent = { Text(stringResource(R.string.settings_dynamic_colors)) },
+                    supportingContent = { Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stringResource(R.string.settings_dynamic_colors_sub) else stringResource(R.string.settings_dynamic_colors_a12)) },
                     trailingContent = { Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange, enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
@@ -160,12 +161,12 @@ internal fun ModelOnboardingDialog(
             }
         },
         confirmButton = {
-            if (allModelsInstalled) Button(onClick = onStart) { Text("Начать") }
+            if (allModelsInstalled) Button(onClick = onStart) { Text(stringResource(R.string.onboarding_action_start)) }
             else Button(onClick = onDownloadAll, enabled = !busy) {
-                Text(if (busy) "Загрузка…" else "Скачать все · ${formatModelBytes(totalBytes)}")
+                Text(if (busy) stringResource(R.string.home_models_downloading) else stringResource(R.string.onboarding_action_download_all, formatModelBytes(totalBytes)))
             }
         },
-        dismissButton = { TextButton(onClick = onSkip, enabled = !busy) { Text("Позже") } },
+        dismissButton = { TextButton(onClick = onSkip, enabled = !busy) { Text(stringResource(R.string.common_later)) } },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     )
 }
@@ -179,12 +180,12 @@ private fun ModelOnboardingRow(card: ModelCardUi, enabled: Boolean) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleSmall)
             val statusText = when {
-                card.installed -> "Установлена"
-                card.checking -> "Проверка файла…"
-                card.progress != null -> if (card.progress >= 99) "Проверка файла…" else "Загрузка · ${card.progress}%"
-                card.queued -> "В очереди"
+                card.installed -> stringResource(R.string.models_status_installed)
+                card.checking -> stringResource(R.string.models_status_checking)
+                card.progress != null -> if (card.progress >= 99) stringResource(R.string.models_status_checking) else stringResource(R.string.models_status_downloading, card.progress)
+                card.queued -> stringResource(R.string.models_status_queued)
                 card.error != null -> card.error
-                else -> "Не установлена"
+                else -> stringResource(R.string.models_status_not_installed)
             }
             Text(
                 listOfNotNull(statusText, (card.installedSizeBytes ?: card.expectedSizeBytes)?.let(::formatModelBytes)).joinToString(" · "),
@@ -216,7 +217,7 @@ private fun ModelOnboardingRow(card: ModelCardUi, enabled: Boolean) {
                 enabled = enabled,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
             ) {
-                Text(if (card.error != null) "Повторить" else "Загрузить", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(if (card.error != null) stringResource(R.string.common_retry) else stringResource(R.string.common_download), style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
@@ -249,8 +250,9 @@ internal fun modelCategoryColor(icon: Int): Color {
 internal fun modelSuccessColor(): Color = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF8EBFA5) else Color(0xFF386B50)
 internal fun formatModelBytes(bytes: Long): String = "${Math.round(bytes / 1_000_000.0)} MB"
 
+@Composable
 private fun SpeechNotesThemeMode.label(): String = when (this) {
-    SpeechNotesThemeMode.System -> "Система"
-    SpeechNotesThemeMode.Light -> "Светлая"
-    SpeechNotesThemeMode.Dark -> "Тёмная"
+    SpeechNotesThemeMode.System -> stringResource(R.string.settings_theme_system)
+    SpeechNotesThemeMode.Light -> stringResource(R.string.settings_theme_light)
+    SpeechNotesThemeMode.Dark -> stringResource(R.string.settings_theme_dark)
 }

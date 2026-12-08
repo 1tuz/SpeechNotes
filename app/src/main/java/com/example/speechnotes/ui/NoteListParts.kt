@@ -37,6 +37,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,11 +69,10 @@ internal fun NoteRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
-    val rowTexts = remember(note.id, note.title, note.text) {
-        val plainLines = MarkdownReadingDocument.plainLines(note.text)
-        val title = noteDisplayTitle(note, plainLines)
-        title to notePreview(note, plainLines, title)
-    }
+    // Plain lines are cached per note; the localized title resolves on every composition so a
+    // language switch updates rows without changing the note data.
+    val plainLines = remember(note.id, note.title, note.text) { MarkdownReadingDocument.plainLines(note.text) }
+    val rowTexts = noteDisplayTitle(note, plainLines) to notePreview(note, plainLines, noteDisplayTitle(note, plainLines))
     val timeLabel = remember(note.updatedAt, context) { rowTimestamp(context, note.updatedAt) }
     var menuOpen by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -122,7 +123,7 @@ internal fun NoteRow(
             }
             val preview = previewText?.takeIf(String::isNotBlank) ?: rowTexts.second
             if (preview.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     preview,
                     style = MaterialTheme.typography.bodyMedium,
@@ -131,7 +132,7 @@ internal fun NoteRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 timeLabel,
                 style = MaterialTheme.typography.labelMedium,
@@ -140,17 +141,18 @@ internal fun NoteRow(
         }
         if (!selecting && (onPin != null || onShare != null || onDelete != null)) {
             Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                // Default IconButton: a 40 dp glyph on the full 48 dp touch target.
+                IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         painterResource(R.drawable.ic_more_vert_24),
-                        contentDescription = "Меню заметки",
+                        contentDescription = stringResource(R.string.list_menu_cd),
                         tint = scheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     onPin?.let { pin ->
                         DropdownMenuItem(
-                            text = { Text(if (note.pinned) "Открепить" else "Закрепить") },
+                            text = { Text(if (note.pinned) stringResource(R.string.list_unpin) else stringResource(R.string.list_pin)) },
                             onClick = { menuOpen = false; pin(!note.pinned) },
                             leadingIcon = {
                                 Icon(
@@ -163,7 +165,7 @@ internal fun NoteRow(
                     }
                     onShare?.let { share ->
                         DropdownMenuItem(
-                            text = { Text("Поделиться") },
+                            text = { Text(stringResource(R.string.common_share)) },
                             onClick = { menuOpen = false; share() },
                             leadingIcon = {
                                 Icon(painterResource(R.drawable.ic_share_24), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -172,7 +174,7 @@ internal fun NoteRow(
                     }
                     onDelete?.let { delete ->
                         DropdownMenuItem(
-                            text = { Text("Удалить", color = scheme.error) },
+                            text = { Text(stringResource(R.string.common_delete), color = scheme.error) },
                             onClick = { menuOpen = false; delete() },
                             leadingIcon = {
                                 Icon(painterResource(R.drawable.ic_delete_24), contentDescription = null, tint = scheme.error, modifier = Modifier.size(20.dp))
@@ -205,9 +207,9 @@ internal fun EmptyNotesState(modifier: Modifier = Modifier) {
             )
         }
         Spacer(Modifier.height(14.dp))
-        Text("Здесь пока пусто", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.home_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
-            "Первая запись появится в этом списке",
+            stringResource(R.string.home_empty_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -222,9 +224,9 @@ internal fun SearchEmptyState(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Ничего не найдено", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.home_search_empty_title), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Попробуйте изменить запрос",
+            stringResource(R.string.home_search_empty_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -256,37 +258,37 @@ internal fun SelectionTopBar(
         title = { Text(selectionTitle(selected.size)) },
         navigationIcon = {
             IconButton(onClick = onClose) {
-                Icon(painterResource(R.drawable.ic_close_24), contentDescription = "Закрыть выделение")
+                Icon(painterResource(R.drawable.ic_close_24), contentDescription = stringResource(R.string.list_close_selection))
             }
         },
         actions = {
             IconButton(onClick = { onPin(!allPinned) }) {
                 Icon(
                     painterResource(if (allPinned) R.drawable.ic_push_pin_24 else R.drawable.ic_push_pin_outline_24),
-                    contentDescription = if (allPinned) "Открепить" else "Закрепить",
+                    contentDescription = if (allPinned) stringResource(R.string.list_unpin) else stringResource(R.string.list_pin),
                 )
             }
             IconButton(onClick = { onShare(false) }) {
-                Icon(painterResource(R.drawable.ic_share_24), contentDescription = "Поделиться")
+                Icon(painterResource(R.drawable.ic_share_24), contentDescription = stringResource(R.string.common_share))
             }
             IconButton(onClick = onCopy) {
-                Icon(painterResource(R.drawable.ic_content_copy_24), contentDescription = "Копировать")
+                Icon(painterResource(R.drawable.ic_content_copy_24), contentDescription = stringResource(R.string.common_copy))
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(painterResource(R.drawable.ic_more_vert_24), contentDescription = "Ещё")
+                    Icon(painterResource(R.drawable.ic_more_vert_24), contentDescription = stringResource(R.string.list_more))
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("Экспорт Markdown") },
+                        text = { Text(stringResource(R.string.list_export_markdown)) },
                         onClick = { menuOpen = false; onExport() },
                     )
                     DropdownMenuItem(
-                        text = { Text("Поделиться Markdown-файлом") },
+                        text = { Text(stringResource(R.string.list_share_markdown_file)) },
                         onClick = { menuOpen = false; onShare(true) },
                     )
                     DropdownMenuItem(
-                        text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                        text = { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) },
                         onClick = { menuOpen = false; onDelete() },
                     )
                 }
@@ -304,18 +306,16 @@ internal fun toggleSelection(selected: Set<Long>, noteId: Long, visibleIds: List
     return visibleIds.filter { it in next }.toSet()
 }
 
-/** «Выбрана: 1 заметка», «Выбрано: 3 заметки», «Выбрано: 7 заметок». */
-private fun selectionTitle(count: Int): String = when {
-    count % 10 == 1 && count % 100 != 11 -> "Выбрана: $count заметка"
-    count % 10 in 2..4 && count % 100 !in 12..14 -> "Выбрано: $count заметки"
-    else -> "Выбрано: $count заметок"
-}
+/** Localized plural title, e.g. "Selected: 7 notes". */
+@Composable
+private fun selectionTitle(count: Int): String = pluralStringResource(R.plurals.list_selected_count, count, count)
 
 /** The note title, else the first plain line trimmed to a word boundary at 80 characters. */
+@Composable
 private fun noteDisplayTitle(note: Note, plainLines: List<String>): String {
     if (note.title.isNotBlank()) return note.title
     val firstPlainLine = plainLines.firstOrNull().orEmpty()
-    if (firstPlainLine.isBlank()) return "Без названия"
+    if (firstPlainLine.isBlank()) return stringResource(R.string.common_untitled)
     if (firstPlainLine.length <= TITLE_LINE_MAX_LENGTH) return firstPlainLine
     val trimmed = firstPlainLine.take(TITLE_LINE_MAX_LENGTH)
     return trimmed.substringBeforeLast(' ', trimmed) + "…"

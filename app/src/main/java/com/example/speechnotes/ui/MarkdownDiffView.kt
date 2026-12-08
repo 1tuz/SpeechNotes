@@ -1,6 +1,8 @@
 package com.example.speechnotes.ui
 
+import com.example.speechnotes.R
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,8 +50,8 @@ internal fun MarkdownDiffView(original: String, result: String, modifier: Modifi
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DiffLegendChip("Добавлено", addedBackground, strikethrough = false)
-            DiffLegendChip("Удалено", removedBackground, strikethrough = true)
+            DiffLegendChip(stringResource(R.string.markdown_diff_added), addedBackground, strikethrough = false)
+            DiffLegendChip(stringResource(R.string.markdown_diff_removed), removedBackground, strikethrough = true)
         }
         Spacer(Modifier.height(6.dp))
         lines.forEach { line ->

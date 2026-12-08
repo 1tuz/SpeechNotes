@@ -1,5 +1,6 @@
 package com.example.speechnotes.ocr
 
+import com.example.speechnotes.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
@@ -20,6 +21,7 @@ class OcrException(message: String) : IllegalStateException(message)
  * a single worker thread and kept until [reset]; callbacks arrive on the main thread.
  */
 class OcrEngine(context: Context, private val downloads: AiModelDownloadManager) {
+    private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ocr") }
     private var released = false
@@ -34,9 +36,9 @@ class OcrEngine(context: Context, private val downloads: AiModelDownloadManager)
     /** Reads [bitmap]; [onResult] gets the text or an [OcrException] with a Russian message. */
     fun recognize(bitmap: Bitmap, onResult: (Result<OcrResult>) -> Unit) {
         val problem = when {
-            !OcrModelKit.isSupported() -> "Эта сборка не умеет распознавать текст"
-            !OcrModelKit.isInstalled(downloads) -> "Загрузите комплект распознавания текста в настройках"
-            released -> "Распознавание текста недоступно"
+            !OcrModelKit.isSupported() -> appContext.getString(R.string.ocr_unsupported_build)
+            !OcrModelKit.isInstalled(downloads) -> appContext.getString(R.string.ocr_kit_missing)
+            released -> appContext.getString(R.string.ocr_kit_title)
             else -> null
         }
         if (problem != null) {
@@ -49,7 +51,7 @@ class OcrEngine(context: Context, private val downloads: AiModelDownloadManager)
             val result = runCatching {
                 val started = SystemClock.elapsedRealtime()
                 val rawText = OcrNative.nativeRecognize(ensureLoaded(), input)
-                    ?: throw OcrException("Не удалось распознать изображение")
+                    ?: throw OcrException(appContext.getString(R.string.image_recognize_failed))
                 val text = OcrTextQuality.removeDetectorNoise(rawText)
                 OcrResult(text, SystemClock.elapsedRealtime() - started)
             }.onFailure { error ->
@@ -58,7 +60,7 @@ class OcrEngine(context: Context, private val downloads: AiModelDownloadManager)
                 destroyLoaded()
             }
             input.recycle()
-            main.post { onResult(result.recoverCatching { throw OcrException(it.message ?: "Не удалось распознать изображение") }) }
+            main.post { onResult(result.recoverCatching { throw OcrException(it.message ?: appContext.getString(R.string.image_recognize_failed)) }) }
         }
     }
 
@@ -96,7 +98,7 @@ class OcrEngine(context: Context, private val downloads: AiModelDownloadManager)
         )
         if (created == 0L) {
             throw OcrException(
-                "Не удалось загрузить модель распознавания текста. Удалите и скачайте комплект ещё раз",
+                appContext.getString(R.string.models_corrupted),
             ).also { Log.e(LOG_TAG, "nativeCreate failed: ${OcrNative.lastError()}") }
         }
         handle = created

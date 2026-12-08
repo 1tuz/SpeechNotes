@@ -24,17 +24,17 @@ class RecognitionCorrectorTest {
 
     @Test
     fun validateReportsConcreteRussianProblems() {
-        assertEquals("Введите слово или фразу", RecognitionCorrector.validate("  ", "правильно"))
-        assertEquals("Введите правильное написание", RecognitionCorrector.validate("комус", " "))
-        assertEquals("Слово уже написано правильно", RecognitionCorrector.validate("комус", " КОМУС "))
-        assertEquals("Правило уже есть", RecognitionCorrector.validate(" комус ", "другое", rules))
+        assertEquals(RecognitionCorrector.RejectReason.EMPTY_SOURCE, RecognitionCorrector.validate("  ", "правильно"))
+        assertEquals(RecognitionCorrector.RejectReason.EMPTY_REPLACEMENT, RecognitionCorrector.validate("комус", " "))
+        assertEquals(RecognitionCorrector.RejectReason.ALREADY_CORRECT, RecognitionCorrector.validate("комус", " КОМУС "))
+        assertEquals(RecognitionCorrector.RejectReason.DUPLICATE, RecognitionCorrector.validate(" комус ", "другое", rules))
         assertNull(RecognitionCorrector.validate("гейтс", "Gates", rules))
     }
 
     @Test
     fun validateKeepsTheRuleBeingEdited() {
         assertNull(RecognitionCorrector.validate("комус", "Commus", rules, editingRuleId = 1))
-        assertEquals("Правило уже есть", RecognitionCorrector.validate("комус", "Commus", rules, editingRuleId = 2))
+        assertEquals(RecognitionCorrector.RejectReason.DUPLICATE, RecognitionCorrector.validate("комус", "Commus", rules, editingRuleId = 2))
         assertNull(RecognitionCorrector.validate("квен", "Qwen", rules, editingRuleId = 3))
     }
 

@@ -83,8 +83,8 @@ class ReminderStore(private val context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Напоминания", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "Напоминания по датам из заметок" },
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = context.getString(R.string.reminder_channel_desc) },
             )
         }
 
@@ -108,7 +108,7 @@ class ReminderStore(private val context: Context) {
             }
             return builder
                 .setSmallIcon(R.drawable.ic_notifications_24)
-                .setContentTitle("Напоминание")
+                .setContentTitle(context.getString(R.string.reminder_title))
                 .setContentText(reminder.label)
                 .setStyle(Notification.BigTextStyle().bigText(reminder.label))
                 .setContentIntent(content)
@@ -123,7 +123,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(EXTRA_ID, 0L)
-        val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { "Напоминание" }
+        val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { context.getString(R.string.reminder_title) }
         val reminder = ScheduledReminder(
             id = id,
             timeMillis = intent.getLongExtra(EXTRA_TIME, 0L),

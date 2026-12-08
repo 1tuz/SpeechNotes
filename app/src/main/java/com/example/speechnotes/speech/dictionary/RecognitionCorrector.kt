@@ -13,27 +13,30 @@ object RecognitionCorrector {
     fun normalizePhrase(value: String): String? =
         value.trim().replace(WHITESPACE, " ").takeIf(String::isNotEmpty)
 
+    /** Why the pair was rejected. The UI maps it to localized text; this class stays resource-free. */
+    enum class RejectReason { EMPTY_SOURCE, EMPTY_REPLACEMENT, ALREADY_CORRECT, DUPLICATE }
+
     /**
-     * Returns null when the pair is acceptable, otherwise a short Russian explanation. Sources are
-     * compared case-insensitively after normalization; [editingRuleId] is excluded so a rule can
-     * keep its own source while being edited.
+     * Returns null when the pair is acceptable, otherwise a [RejectReason]. Sources are compared
+     * case-insensitively after normalization; [editingRuleId] is excluded so a rule can keep its
+     * own source while being edited.
      */
     fun validate(
         source: String,
         replacement: String,
         existing: List<DictionaryRule> = emptyList(),
         editingRuleId: Long? = null,
-    ): String? {
-        val normalizedSource = normalizePhrase(source) ?: return "Введите слово или фразу"
-        val normalizedReplacement = normalizePhrase(replacement) ?: return "Введите правильное написание"
+    ): RejectReason? {
+        val normalizedSource = normalizePhrase(source) ?: return RejectReason.EMPTY_SOURCE
+        val normalizedReplacement = normalizePhrase(replacement) ?: return RejectReason.EMPTY_REPLACEMENT
         if (normalizedSource.equals(normalizedReplacement, ignoreCase = true)) {
-            return "Слово уже написано правильно"
+            return RejectReason.ALREADY_CORRECT
         }
         val duplicate = existing.any { rule ->
             rule.id != editingRuleId &&
                 normalizePhrase(rule.source)?.equals(normalizedSource, ignoreCase = true) == true
         }
-        return if (duplicate) "Правило уже есть" else null
+        return if (duplicate) RejectReason.DUPLICATE else null
     }
 
     /**

@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import com.example.speechnotes.R
 import com.example.speechnotes.ai.AiUndoSnapshot
 import com.example.speechnotes.ai.AiUndoSnapshotStore
 import com.example.speechnotes.ai.LocalAiRuntime
@@ -49,6 +51,14 @@ import com.example.speechnotes.speech.NoteDictationInsertion
 import com.example.speechnotes.speech.NoteDictationTargetSnapshot
 import com.example.speechnotes.speech.PendingNoteDictationInsertion
 import com.example.speechnotes.speech.SpeechEngine
+import com.example.speechnotes.speech.diarization.SpeakerDiarizationModelKit
+import com.example.speechnotes.speech.diarization.SpeakerDiarizationProcessor
+import com.example.speechnotes.speech.diarization.SpeakerBlock
+import com.example.speechnotes.speech.diarization.LiveSpeakerDiarization
+import com.example.speechnotes.speech.diarization.SpeakerTranscript
+import com.example.speechnotes.speech.diarization.SpeakerTranscriptStore
+import com.example.speechnotes.speech.diarization.SpeakerTurn
+import com.example.speechnotes.speech.diarization.TimedUtterance
 import com.example.speechnotes.speech.TranscriptParagraphs
 import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
@@ -84,6 +94,7 @@ import com.example.speechnotes.ui.UiMessage
 import com.example.speechnotes.ui.transcriptText
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.io.File
 
 /** Owns every piece of durable and transient state; the composables only render it and report actions. */
@@ -119,6 +130,27 @@ class MainActivity : ComponentActivity(), AppActions {
     private var isFinishingRecording by mutableStateOf(false)
     private lateinit var engineListener: SpeechEngine.Listener
     private lateinit var modelDownloadManager: ModelDownloadManager
+    private lateinit var diarizationModels: SpeakerDiarizationModelKit
+    private lateinit var speakerTranscriptStore: SpeakerTranscriptStore
+    private var speakerTranscript by mutableStateOf<SpeakerTranscript?>(null)
+    private var speakerProcessingNoteId by mutableStateOf<Long?>(null)
+    private var liveSpeakerTurns by mutableStateOf<List<SpeakerTurn>>(emptyList())
+    private var liveSpeakerTranscript by mutableStateOf<SpeakerTranscript?>(null)
+    private var liveDiarization: LiveSpeakerDiarization? = null
+    /** Boundary of the analyzed audio on the capture timeline; 0 while nothing was processed. */
+    private var liveSpeakerCoverageMs by mutableStateOf(0L)
+    /** Live engine failure, reported once; the transcript keeps working without labels. */
+    private var liveSpeakerError by mutableStateOf<String?>(null)
+    /** Speaker separation of the recording in progress; every session starts with it off. */
+    private var sessionDiarizationEnabled by mutableStateOf(false)
+    /** Captured PCM position on the recording timeline, written on the audio worker. */
+    private val captureSamples = AtomicLong()
+    /** Drops stale live-transcript rebuilds that raced a newer request or a recording restart. */
+    private var liveSpeakerRefreshGeneration = 0
+    private var recordingAudioFile: File? = null
+    private var speakerPlayer: MediaPlayer? = null
+    private val speakerWorker = Executors.newSingleThreadExecutor { Thread(it, "speaker-file-cpu") }
+    private var diarizationDownload: SpeakerDiarizationModelKit.DownloadHandle? = null
     private lateinit var aiModelDownloadManager: AiModelDownloadManager
     private lateinit var localAiRuntime: LocalAiRuntime
     private lateinit var ocrEngine: OcrEngine
@@ -142,6 +174,9 @@ class MainActivity : ComponentActivity(), AppActions {
     private var titleGeneration = 0
     private val appPreferences by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private var modelInstalled by mutableStateOf(false)
+    private var diarizationInstalled by mutableStateOf(false)
+    private var diarizationDownloadProgress by mutableStateOf<Int?>(null)
+    private var diarizationDownloadError by mutableStateOf<String?>(null)
     private var modelDownloadProgress by mutableStateOf<Int?>(null)
     private var modelDownloadError by mutableStateOf<String?>(null)
     private var qwenInstalled by mutableStateOf(false)
@@ -161,6 +196,7 @@ class MainActivity : ComponentActivity(), AppActions {
     private var themePalette by mutableStateOf(SpeechNotesPalette.Metal)
     private var dynamicColorEnabled by mutableStateOf(false)
     private var noteCreationBehavior by mutableStateOf(CreationBehavior.CHOOSE)
+    private var currentAppLanguage by mutableStateOf(AppLanguage.System)
     private var showModelOnboarding by mutableStateOf(false)
     private var settingsPage by mutableStateOf<SettingsPage?>(null)
     private var message by mutableStateOf<UiMessage?>(null)
@@ -195,7 +231,9 @@ class MainActivity : ComponentActivity(), AppActions {
     private var recognitionFix by mutableStateOf<RecognitionFixUiState?>(null)
     private var recognitionFixCounter = 0L
     /** Languages of the recording in progress; settings changes apply to the next one. */
-    private var recordingLanguages = LanguageSelection.DEFAULT
+    // State (not a plain field): the language picker sheet reads it live, so chip changes
+    // re-render immediately; the running decoder session still keeps the start-time languages.
+    private var recordingLanguages by mutableStateOf(LanguageSelection.DEFAULT)
     /** Stabilized spoken-language state of the live recording, reported by the active engine. */
     private var dictationLanguageStatus by mutableStateOf<SpeechLanguageStatus>(SpeechLanguageStatus.WaitingForSpeech)
     /** Paused stretches of the live recording; the notification chronometer shifts by their total. */
@@ -240,7 +278,7 @@ class MainActivity : ComponentActivity(), AppActions {
         // Cancelling one file cancels the rest of the queue.
         exportQueue = if (uri == null) emptyList() else exportQueue.drop(1)
         if (uri != null && note != null) exportTo(listOf(uri), listOf(note))
-        exportQueue.firstOrNull()?.let { exportLauncher.launch("${safeFilename(it.title)}.md") }
+        exportQueue.firstOrNull()?.let { exportLauncher.launch("${safeFilename(this, it.title)}.md") }
     }
 
     private val dictionaryImportLauncher = registerForActivityResult(
@@ -248,12 +286,12 @@ class MainActivity : ComponentActivity(), AppActions {
     ) { uri ->
         if (uri != null) runCatching {
             contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: error("Не удалось открыть файл")
+                ?: error(getString(R.string.error_open_file))
         }.onSuccess { text ->
             val result = dictionaryStore.importText(text, merge = true)
             refreshDictionary()
-            showMessage("Добавлено правил: ${result.added}, дубликатов: ${result.duplicates}, некорректных строк: ${result.invalid}")
-        }.onFailure { showMessage("Не удалось импортировать словарь: ${it.message.orEmpty()}") }
+            postMessage(getString(R.string.dict_rules_added, result.added, result.duplicates, result.invalid))
+        }.onFailure { postMessage(getString(R.string.dict_import_failed, it.message.orEmpty())) }
     }
 
     private val dictionaryExportLauncher = registerForActivityResult(
@@ -261,9 +299,9 @@ class MainActivity : ComponentActivity(), AppActions {
     ) { uri ->
         if (uri != null) runCatching {
             contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(dictionaryStore.exportText()) }
-                ?: error("Не удалось открыть выбранный файл")
-        }.onSuccess { showMessage("Словарь экспортирован") }
-            .onFailure { showMessage("Не удалось экспортировать словарь: ${it.message.orEmpty()}") }
+                ?: error(getString(R.string.share_open_failed))
+        }.onSuccess { postMessage(getString(R.string.dict_exported)) }
+            .onFailure { postMessage(getString(R.string.dict_export_failed, it.message.orEmpty())) }
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -271,8 +309,18 @@ class MainActivity : ComponentActivity(), AppActions {
     ) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true) startRecording() else {
             recordingTarget = null
-            announceDictationIssue("Разрешите доступ к микрофону для диктовки")
+            announceDictationIssue(getString(R.string.mic_rationale))
         }
+    }
+
+    /** Pre-Android 13: the activity base context is wrapped with the stored UI language. */
+    override fun attachBaseContext(base: android.content.Context) {
+        val language = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            AppLanguage.System
+        } else {
+            AppLocales.stored(base)
+        }
+        super.attachBaseContext(AppLocales.wrap(base, language))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -317,6 +365,7 @@ class MainActivity : ComponentActivity(), AppActions {
         dictationJournal = DictationRecoveryJournal(this)
         aiUndoSnapshotStore = AiUndoSnapshotStore(this)
         entityIndexStore = com.example.speechnotes.entities.EntityIndexStore(this)
+        speakerTranscriptStore = SpeakerTranscriptStore(this)
         reminderStore = com.example.speechnotes.entities.ReminderStore(this)
         com.example.speechnotes.entities.ReminderStore.ensureChannel(applicationContext)
         dictionaryStore = UserDictionaryStore(this)
@@ -343,6 +392,8 @@ class MainActivity : ComponentActivity(), AppActions {
             SettingsPage.entries.firstOrNull { it.name == name }
         }
         modelDownloadManager = ModelDownloadManager(this)
+        diarizationModels = SpeakerDiarizationModelKit(this)
+        diarizationInstalled = diarizationModels.isInstalled()
         aiModelDownloadManager = AiModelDownloadManager(this)
         localAiRuntime = LocalAiRuntime(this)
         modelInstalled = modelDownloadManager.isInstalled()
@@ -364,6 +415,7 @@ class MainActivity : ComponentActivity(), AppActions {
         }
         dynamicColorEnabled = appPreferences.getBoolean("dynamic_color", false)
         noteCreationBehavior = runCatching { CreationBehavior.valueOf(appPreferences.getString("creation_behavior", "CHOOSE") ?: "CHOOSE") }.getOrDefault(CreationBehavior.CHOOSE)
+        currentAppLanguage = AppLocales.effective(this)
         val callbacks = object : SpeechEngine.Listener, TinyAsrEngine.Listener {
             override fun onVoiceActivityChanged(isSpeech: Boolean) {
                 voiceActivity = isSpeech
@@ -381,6 +433,17 @@ class MainActivity : ComponentActivity(), AppActions {
                 }
             }
 
+            override fun onCapturedPcm(samples: ShortArray, count: Int) {
+                // Single writer on the audio worker; read from UI when separation joins mid-way.
+                captureSamples.addAndGet(count.toLong())
+                liveDiarization?.offer(samples, count)
+            }
+
+            override fun onAudioArchiveReady(noteId: Long, file: File) {
+                if (isRecording && tinyAsrEngine?.activeSessionId == noteId) recordingAudioFile = file
+                else file.delete()
+            }
+
             override fun onPartialResult(text: String) {
                 partialText = text
                 dictationError = null
@@ -394,6 +457,7 @@ class MainActivity : ComponentActivity(), AppActions {
 
             override fun onFinalResult(text: String) {
                 appendTranscript(text)
+                scheduleLiveSpeakerRefresh()
             }
 
             override fun onReplaceResult(text: String) {
@@ -401,6 +465,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 partialText = ""
                 dictationError = null
                 updateDictationNotification()
+                scheduleLiveSpeakerRefresh()
             }
 
             override fun onLanguageStatusChanged(status: SpeechLanguageStatus) {
@@ -410,17 +475,17 @@ class MainActivity : ComponentActivity(), AppActions {
             }
 
             override fun onLanguageFallback(languageTag: String) {
-                showMessage("Системное распознавание работает только на языке устройства")
+                postMessage(getString(R.string.dict_error_system_lang))
             }
 
             override fun onError(errorCode: Int, message: String) {
                 if (errorCode == SpeechRecognizer.ERROR_NO_MATCH ||
                     errorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return
                 dictationError = when (errorCode) {
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> getString(R.string.dict_error_no_mic)
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "Сервис распознавания недоступен. Проверьте подключение или офлайн-модель."
-                    else -> "Ошибка распознавания: $message"
+                        getString(R.string.dict_error_network)
+                    else -> getString(R.string.dict_error_generic, message)
                 }
                 if (errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
                     errorCode == SpeechRecognizer.ERROR_CLIENT) stopRecording()
@@ -495,6 +560,10 @@ class MainActivity : ComponentActivity(), AppActions {
             languages = recordingLanguages,
             supportedLanguages = supportedLanguages,
             languageStatus = dictationLanguageStatus,
+            liveSpeakerTranscript = liveSpeakerTranscript,
+            diarizationActive = sessionDiarizationEnabled,
+            diarizationAvailable = diarizationInstalled,
+            diarizationError = liveSpeakerError,
         ) else null,
         dictationError = dictationError,
         languagePickerOpen = languagePickerOpen,
@@ -506,6 +575,13 @@ class MainActivity : ComponentActivity(), AppActions {
         languages = languageSelection,
         supportedLanguages = supportedLanguages,
         modelCards = modelCards(),
+        speakerTranscript = speakerTranscript,
+        speakerProcessingNoteId = speakerProcessingNoteId,
+        liveSpeakerTurns = liveSpeakerTurns,
+        diarizationInstalled = diarizationInstalled,
+        diarizationDownloadProgress = diarizationDownloadProgress,
+        diarizationError = diarizationDownloadError,
+        diarizationExpectedSize = diarizationModels.expectedSizeLabel,
         speechModelInstalled = modelInstalled && TinyAsrEngine.isAvailable(),
         ocrModelInstalled = ocrInstalled && OcrModelKit.isSupported(),
         aiModelInstalled = qwenInstalled,
@@ -514,6 +590,7 @@ class MainActivity : ComponentActivity(), AppActions {
         palette = themePalette,
         dynamicColorEnabled = dynamicColorEnabled,
         creationBehavior = noteCreationBehavior,
+        appLanguage = currentAppLanguage,
         searchResults = searchResults,
         searchPreviews = searchPreviews,
         searchFocusRequest = searchFocusRequest,
@@ -530,9 +607,20 @@ class MainActivity : ComponentActivity(), AppActions {
         entityCache = entityCache,
     )
 
-    private fun showMessage(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    /** Resource-free corrector reasons become localized dictionary errors here. */
+    private fun correctorError(reason: RecognitionCorrector.RejectReason?): String? = when (reason) {
+        RecognitionCorrector.RejectReason.EMPTY_SOURCE -> getString(R.string.corrector_empty_source)
+        RecognitionCorrector.RejectReason.EMPTY_REPLACEMENT -> getString(R.string.corrector_empty_replacement)
+        RecognitionCorrector.RejectReason.ALREADY_CORRECT -> getString(R.string.corrector_already_correct)
+        RecognitionCorrector.RejectReason.DUPLICATE -> getString(R.string.corrector_duplicate)
+        null -> null
+    }
+
+    private fun postMessage(text: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
         message = UiMessage(++messageId, text, actionLabel, onAction)
     }
+
+    override fun showMessage(text: String) = postMessage(text)
 
     override fun consumeMessage() {
         message = null
@@ -592,12 +680,13 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     private fun copyToClipboard(text: String) {
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Диктовка", text))
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(getString(R.string.dict_title), text))
     }
 
     // ---- Home ----
 
     override fun selectNote(id: Long) {
+        if (selectedId != id) { speakerPlayer?.release(); speakerPlayer = null }
         selectedId = id
         loadEntityCache(id)
     }
@@ -605,6 +694,209 @@ class MainActivity : ComponentActivity(), AppActions {
     /** The cached recognition is what makes relative dates stable between note visits. */
     private fun loadEntityCache(noteId: Long) {
         entityCache = entityIndexStore.load(noteId)
+        speakerTranscript = runCatching { speakerTranscriptStore.load(noteId) }
+            .onFailure { Log.w("SpeakerDiarization", "Could not read speaker labels", it) }
+            .getOrNull()
+    }
+
+    private fun timedUtterances(text: String, segments: List<com.example.speechnotes.speech.native.DictationSegment>): List<TimedUtterance> {
+        val result = ArrayList<TimedUtterance>()
+        var unmatched = 0
+        var cursor = 0
+        for (segment in segments.sortedBy { it.order }) {
+            val spoken = segment.text.trim()
+            val start = segment.startSeconds?.takeIf(Double::isFinite)?.let { (it * 1_000).toLong() }
+            val end = segment.endSeconds?.takeIf(Double::isFinite)?.let { (it * 1_000).toLong() }
+            if (spoken.isBlank() || start == null || end == null || end <= start) continue
+            val offset = text.indexOf(spoken, cursor)
+            if (offset < 0) {
+                // A manual recognition fix may have changed these words; the block loses its timecode.
+                unmatched++
+                Log.d("SpeakerDiag", "segment order=${segment.order} not matched cursor=$cursor textLen=${text.length}")
+                continue
+            }
+            result += TimedUtterance(offset, offset + spoken.length, start, end)
+            cursor = offset + spoken.length
+        }
+        if (unmatched > 0) Log.d("SpeakerDiag", "utterances=${result.size} unmatched=$unmatched")
+        return result
+    }
+
+    /**
+     * Rebuilds the live speaker transcript off the UI thread: the journal read and the utterance
+     * matching are file/string work that must not run inside a recognition callback. Blocks exist
+     * as soon as ASR utterances do, so unanalyzed spans render as pending (timecode only) instead
+     * of a permanent "Спикер не определён". A generation counter plus a text re-check drop results
+     * that raced a newer request or the next recording.
+     */
+    private fun scheduleLiveSpeakerRefresh() {
+        if (!isRecording) return
+        val text = dictationPieces.transcriptText()
+        val turns = liveSpeakerTurns
+        val coverageMs = liveSpeakerCoverageMs
+        val generation = ++liveSpeakerRefreshGeneration
+        speakerWorker.execute {
+            val segments = runCatching { dictationJournal.read()?.segments.orEmpty() }
+                .onFailure { Log.w("SpeakerDiarization", "Could not read journal for live labels", it) }
+                .getOrDefault(emptyList())
+            val utterances = timedUtterances(text, segments)
+            val transcript = SpeakerTranscript(
+                text,
+                SpeakerTranscript.align(text, utterances, turns),
+                utterances = utterances,
+                speakerCoverageMs = coverageMs,
+            )
+            runOnUiThread {
+                if (generation != liveSpeakerRefreshGeneration || !isRecording) return@runOnUiThread
+                // A newer piece may have landed while the journal was read; skip stale labels.
+                if (text == dictationPieces.transcriptText()) liveSpeakerTranscript = transcript
+            }
+        }
+    }
+
+    /**
+     * Starts live speaker inference at [startSample] on the capture timeline. Turns collected
+     * before a mid-session restart are preserved: their spans end before the new engine begins,
+     * so a plain concatenation keeps every earlier label without overlapping duplicates.
+     */
+    private fun buildLiveDiarization(startSample: Long): LiveSpeakerDiarization {
+        val preserved = liveSpeakerTurns
+        val previousCoverage = liveSpeakerCoverageMs
+        return LiveSpeakerDiarization(
+            this,
+            startSample = startSample,
+            onResult = { turns, coveredUntilMs ->
+                liveSpeakerTurns = if (preserved.isEmpty()) turns else (preserved + turns).sortedBy(SpeakerTurn::startMs)
+                liveSpeakerCoverageMs = maxOf(previousCoverage, coveredUntilMs)
+                Log.d("SpeakerDiag", "live turns=${turns.size} coveredUntilMs=$coveredUntilMs total=${liveSpeakerTurns.size}")
+                scheduleLiveSpeakerRefresh()
+            },
+            onError = { error ->
+                liveSpeakerError = getString(R.string.diarization_error_live, error.message ?: getString(R.string.diarization_engine_error))
+                postMessage(getString(R.string.diarization_start_failed))
+            },
+        )
+    }
+
+    override fun setSessionDiarization(enabled: Boolean) {
+        if (!isRecording || isFinishingRecording || !usingTinyAsr || !diarizationInstalled) return
+        if (enabled == sessionDiarizationEnabled) return
+        sessionDiarizationEnabled = enabled
+        if (enabled) {
+            liveSpeakerError = null
+            liveDiarization?.stop()
+            liveDiarization = buildLiveDiarization(captureSamples.get())
+        } else {
+            // Inference stops, but collected turns and the transcript stay: re-enabling shows
+            // the earlier labels again and analysis resumes from the current position.
+            liveDiarization?.stop()
+            liveDiarization = null
+        }
+        postMessage(getString(if (enabled) R.string.diarization_snackbar_on else R.string.diarization_snackbar_off))
+    }
+
+    private fun scheduleSpeakerRefinement(
+        noteId: Long,
+        text: String,
+        uri: Uri,
+        audioFile: File?,
+        utterances: List<TimedUtterance>,
+    ) {
+        val initial = SpeakerTranscript(text, emptyList(), audioPath = uri.toString(), utterances = utterances)
+        runCatching { speakerTranscriptStore.save(noteId, initial) }
+            .onFailure { Log.w("SpeakerDiarization", "Could not save speaker processing state", it) }
+        if (selectedId == noteId) speakerTranscript = initial
+        speakerProcessingNoteId = noteId
+        speakerWorker.execute {
+            val result = runCatching { SpeakerDiarizationProcessor.processFile(applicationContext, uri) }
+            runOnUiThread {
+                if (speakerProcessingNoteId == noteId) speakerProcessingNoteId = null
+                result.onSuccess { turns ->
+                    val note = notes.firstOrNull { it.id == noteId } ?: return@onSuccess
+                    val aligned = SpeakerTranscript(text, SpeakerTranscript.align(text, utterances, turns),
+                        audioPath = uri.toString(), utterances = utterances)
+                        .rebaseText(note.text)
+                    val existing = runCatching { speakerTranscriptStore.load(noteId) }.getOrNull()
+                    val preserved = if (existing == null) aligned else aligned.copy(
+                        names = existing.names,
+                        blocks = aligned.blocks.map { block ->
+                            val manual = existing.blocks.filter(SpeakerBlock::manual).maxByOrNull { old ->
+                                (minOf(old.endOffset, block.endOffset) - maxOf(old.startOffset, block.startOffset)).coerceAtLeast(0)
+                            }
+                            if (manual != null && minOf(manual.endOffset, block.endOffset) > maxOf(manual.startOffset, block.startOffset))
+                                block.copy(speakerId = manual.speakerId, manual = true)
+                            else block
+                        },
+                    )
+                    runCatching { speakerTranscriptStore.save(noteId, preserved) }
+                        .onFailure { Log.w("SpeakerDiarization", "Could not save speaker labels", it) }
+                    if (selectedId == noteId) speakerTranscript = preserved
+                }.onFailure { error ->
+                    Log.w("SpeakerDiarization", "Speaker refinement failed", error)
+                    // The note text stays usable; a later run can reuse the retained source audio.
+                    if (selectedId == noteId) postMessage(getString(R.string.speaker_refine_failed))
+                    if (audioFile != null && !audioFile.exists()) speakerTranscript = null
+                }
+            }
+        }
+    }
+
+    private fun editSpeakerTranscript(noteId: Long, edit: (SpeakerTranscript) -> SpeakerTranscript?): Unit {
+        val note = notes.firstOrNull { it.id == noteId } ?: return
+        runCatching {
+            val current = speakerTranscriptStore.load(noteId)?.rebaseText(note.text) ?: return@runCatching
+            val updated = edit(current) ?: return@runCatching
+            speakerTranscriptStore.save(noteId, updated)
+            if (selectedId == noteId) speakerTranscript = updated
+        }.onFailure { error -> postMessage(getString(R.string.speaker_edit_failed, error.message.orEmpty())) }
+    }
+
+    override fun renameSpeaker(noteId: Long, speakerId: Int, name: String) =
+        editSpeakerTranscript(noteId) { it.renameSpeaker(speakerId, name) }
+
+    override fun assignSpeaker(noteId: Long, blockIndex: Int, speakerId: Int) =
+        editSpeakerTranscript(noteId) { it.assignSpeaker(blockIndex, speakerId) }
+
+    override fun newSpeaker(noteId: Long, blockIndex: Int) = editSpeakerTranscript(noteId) { transcript ->
+        val nextId = (transcript.blocks.mapNotNull(SpeakerBlock::speakerId) + transcript.names.keys)
+            .maxOrNull()?.plus(1) ?: 0
+        transcript.assignSpeaker(blockIndex, nextId)
+    }
+
+    override fun mergeSpeakers(noteId: Long, sourceId: Int, targetId: Int) =
+        editSpeakerTranscript(noteId) { it.mergeSpeakers(sourceId, targetId) }
+
+    override fun splitSpeakerBlock(noteId: Long, blockIndex: Int, offset: Int) =
+        editSpeakerTranscript(noteId) { transcript ->
+            transcript.splitBlock(blockIndex, offset).also { result ->
+                if (result == null) postMessage(getString(R.string.speaker_split_no_boundary))
+            }
+        }
+
+    override fun seekSpeakerAudio(noteId: Long, timeMs: Long) {
+        val path = runCatching { speakerTranscriptStore.load(noteId)?.audioPath }.getOrNull()
+        if (path.isNullOrBlank()) {
+            postMessage(getString(R.string.speaker_audio_missing))
+            return
+        }
+        speakerPlayer?.release()
+        speakerPlayer = runCatching {
+            MediaPlayer().apply {
+                setDataSource(this@MainActivity, Uri.parse(path))
+                setOnPreparedListener { player -> player.seekTo(timeMs.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()); player.start() }
+                setOnCompletionListener { player -> player.release(); if (speakerPlayer === player) speakerPlayer = null }
+                setOnErrorListener { player, _, _ ->
+                    player.release()
+                    if (speakerPlayer === player) speakerPlayer = null
+                    postMessage(getString(R.string.speaker_audio_play_failed))
+                    true
+                }
+                prepareAsync()
+            }
+        }.getOrElse { error ->
+            postMessage(getString(R.string.speaker_audio_open_failed, error.message.orEmpty()))
+            null
+        }
     }
 
     override fun createNote() {
@@ -615,6 +907,7 @@ class MainActivity : ComponentActivity(), AppActions {
         draftId = id
         selectedId = id
         entityCache = null
+        speakerTranscript = null
         settingsPage = null
         aiReview = null
     }
@@ -637,7 +930,7 @@ class MainActivity : ComponentActivity(), AppActions {
         }.onFailure {
             cameraOutputFile?.delete()
             cameraOutputFile = null
-            showMessage("Не удалось открыть камеру: ${it.message.orEmpty()}")
+            postMessage(getString(R.string.camera_open_failed, it.message.orEmpty()))
         }
     }
     override fun rotateImportedImage() {
@@ -671,17 +964,17 @@ class MainActivity : ComponentActivity(), AppActions {
         cancelImageImprovement()
         imageImportGeneration++
         if (!OcrModelKit.isSupported()) {
-            imageImport = current.copy(recognizing = false, error = "Эта сборка не умеет распознавать текст")
+            imageImport = current.copy(recognizing = false, error = getString(R.string.ocr_unsupported_build))
             return
         }
         if (!ocrInstalled) {
-            imageImport = current.copy(recognizing = false, error = "Загрузите комплект распознавания текста в настройках")
+            imageImport = current.copy(recognizing = false, error = getString(R.string.ocr_kit_missing))
             return
         }
         val generation = imageImportGeneration
         imageImport = current.copy(recognizing = true, recognizedText = null, originalRecognizedText = null, improvedText = null, error = null, improvementError = null)
         imageImportExecutor.execute {
-            val result = runCatching { ImageImportProcessor.load(contentResolver, current.uri, current.rotation, current.crop, current.cropSelection) }
+            val result = runCatching { ImageImportProcessor.load(this, current.uri, current.rotation, current.crop, current.cropSelection) }
             runOnUiThread {
                 if (generation != imageImportGeneration) { result.getOrNull()?.recycle(); return@runOnUiThread }
                 result.onSuccess { bitmap ->
@@ -694,8 +987,8 @@ class MainActivity : ComponentActivity(), AppActions {
                         val combined = when {
                             qrPayload.isNullOrBlank() -> ocrText
                             ocrText.contains(qrPayload) -> ocrText
-                            ocrText.isBlank() -> "QR-код: $qrPayload"
-                            else -> "$ocrText\n\nQR-код: $qrPayload"
+                            ocrText.isBlank() -> getString(R.string.qr_result, qrPayload)
+                            else -> ocrText + "\n\n" + getString(R.string.qr_result, qrPayload)
                         }
                         imageImport = imageImport?.copy(
                             recognizing = false,
@@ -704,7 +997,7 @@ class MainActivity : ComponentActivity(), AppActions {
                             error = if (combined.isBlank()) recognized.exceptionOrNull()?.message else null,
                         )
                     }
-                }.onFailure { error -> imageImport = imageImport?.copy(recognizing = false, error = error.message ?: "Не удалось открыть изображение") }
+                }.onFailure { error -> imageImport = imageImport?.copy(recognizing = false, error = error.message ?: getString(R.string.image_open_failed)) }
             }
         }
     }
@@ -713,7 +1006,7 @@ class MainActivity : ComponentActivity(), AppActions {
         val current = imageImport ?: return
         val source = current.recognizedText?.takeIf(String::isNotBlank) ?: return
         if (!qwenInstalled) {
-            imageImport = current.copy(improvementError = "Загрузите Qwen в настройках моделей")
+            imageImport = current.copy(improvementError = getString(R.string.qwen_missing))
             return
         }
         cancelImageImprovement()
@@ -734,12 +1027,12 @@ class MainActivity : ComponentActivity(), AppActions {
             val latest = imageImport ?: return@processNoteText
             result.onSuccess { suggestion ->
                 if (latest.recognizedText != source || suggestion.sourceSnapshot != source) {
-                    imageImport = latest.copy(improving = false, improvementProgress = null, improvementError = "Текст изменился. Запустите улучшение ещё раз.")
+                    imageImport = latest.copy(improving = false, improvementProgress = null, improvementError = getString(R.string.image_text_changed))
                 } else {
                     imageImport = latest.copy(improving = false, improvementProgress = null, improvementError = null, improvedText = suggestion.suggestedText)
                 }
             }.onFailure { error ->
-                imageImport = latest.copy(improving = false, improvementProgress = null, improvementError = error.message ?: "Не удалось улучшить текст")
+                imageImport = latest.copy(improving = false, improvementProgress = null, improvementError = error.message ?: getString(R.string.ai_improve_failed))
             }
         }
     }
@@ -778,14 +1071,14 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun saveRecognizedImageNote() {
         val text = imageImport?.recognizedText?.trim().orEmpty()
         if (text.isBlank()) {
-            imageImport = imageImport?.copy(error = "На изображении не найден текст")
+            imageImport = imageImport?.copy(error = getString(R.string.image_no_text))
             return
         }
         cancelImageImprovement()
         if (!finishPendingDraft()) return
         val now = System.currentTimeMillis()
         val id = maxOf(now, (notes.maxOfOrNull(Note::id) ?: 0L) + 1L)
-        val title = generatedTitle(text.lineSequence().firstOrNull(), "Текст с изображения")
+        val title = generatedTitle(text.lineSequence().firstOrNull(), getString(R.string.image_text_title))
         val note = Note(id, title, text, now)
         val candidate = (listOf(note) + notes).sortedForDisplay()
         runCatching { repository.saveAndClearDraft(candidate) }.onSuccess {
@@ -797,7 +1090,7 @@ class MainActivity : ComponentActivity(), AppActions {
             capturedImageFile?.delete()
             capturedImageFile = null
             updateDraftShortcut()
-        }.onFailure { showMessage("Не удалось сохранить заметку: ${it.message.orEmpty()}") }
+        }.onFailure { postMessage(getString(R.string.note_save_failed, it.message.orEmpty())) }
     }
     override fun dismissImageImport() {
         imageImportGeneration++
@@ -811,10 +1104,10 @@ class MainActivity : ComponentActivity(), AppActions {
     }
     override fun importAudio() { audioImportLauncher.launch(arrayOf("audio/*", "video/*")) }
     override fun dismissAudioImport() { audioImport = null }
-    override fun saveAudioTranscript(text: String) {
+    override fun saveAudioTranscript(text: String, uri: Uri, utterances: List<TimedUtterance>) {
         val transcript = text.trim()
         if (transcript.isBlank()) {
-            showMessage("В аудиофайле не найден текст")
+            postMessage(getString(R.string.audio_no_text))
             return
         }
         if (!finishPendingDraft()) return
@@ -830,9 +1123,21 @@ class MainActivity : ComponentActivity(), AppActions {
             draftId = null
             selectedId = id
             loadEntityCache(id)
+            // Imported audio is refined whenever the separation model exists: installing the
+            // package is the opt-in; dictation sessions are controlled by their own toggle.
+            if (diarizationInstalled) {
+                val shift = text.indexOf(transcript).coerceAtLeast(0)
+                val adjusted = utterances.mapNotNull { item ->
+                    val start = item.startOffset - shift
+                    val end = item.endOffset - shift
+                    if (start >= 0 && end <= transcript.length && end > start) item.copy(startOffset = start, endOffset = end)
+                    else null
+                }
+                scheduleSpeakerRefinement(id, transcript, uri, null, adjusted)
+            }
             audioImport = null
             updateDraftShortcut()
-        }.onFailure { showMessage("Не удалось сохранить заметку: ${it.message.orEmpty()}") }
+        }.onFailure { postMessage(getString(R.string.note_save_failed, it.message.orEmpty())) }
     }
 
     override fun pinNotes(ids: List<Long>, pinned: Boolean) {
@@ -851,7 +1156,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     if (current != null && (current.title != after.title || current.text != after.text)) invalidateAiUndoSnapshot()
                 }
             }
-            .onFailure { showMessage(it.message ?: "Не удалось сохранить заметку") }
+            .onFailure { postMessage(it.message ?: getString(R.string.note_save_failed_generic)) }
     }
 
     override fun shareNotes(ids: List<Long>, asMarkdownFile: Boolean) {
@@ -859,27 +1164,27 @@ class MainActivity : ComponentActivity(), AppActions {
         if (selected.isEmpty()) return
         runCatching {
             if (asMarkdownFile) NoteSharing.shareMarkdown(this, selected) else NoteSharing.shareText(this, selected)
-        }.onFailure { showMessage("Не удалось подготовить заметки к отправке: ${it.message.orEmpty()}") }
+        }.onFailure { postMessage(getString(R.string.notes_preparing_share_failed, it.message.orEmpty())) }
     }
 
     override fun copyNotes(ids: List<Long>) {
         val selected = ids.mapNotNull { id -> notes.firstOrNull { it.id == id } }
         if (selected.isEmpty()) return
         NoteSharing.copy(this, selected)
-        showMessage(if (selected.size == 1) "Заметка скопирована" else "Скопировано заметок: ${selected.size}")
+        postMessage(if (selected.size == 1) getString(R.string.note_copied_snackbar) else getString(R.string.notes_copied_snackbar, selected.size))
     }
 
     override fun exportNotes(ids: List<Long>) {
         val selected = ids.mapNotNull { id -> notes.firstOrNull { it.id == id } }
         if (selected.isEmpty()) return
         exportQueue = selected
-        exportLauncher.launch("${safeFilename(selected[0].title)}.md")
+        exportLauncher.launch("${safeFilename(this, selected[0].title)}.md")
     }
 
     private fun exportTo(uris: List<Uri>, targets: List<Note>) {
         runCatching { NoteSharing.exportTo(this, uris, targets) }
-            .onSuccess { showMessage("Markdown сохранён") }
-            .onFailure { showMessage("Не удалось сохранить Markdown: ${it.message.orEmpty()}") }
+            .onSuccess { postMessage(getString(R.string.markdown_saved)) }
+            .onFailure { postMessage(getString(R.string.markdown_save_failed, it.message.orEmpty())) }
     }
 
     override fun deleteNotes(ids: List<Long>) {
@@ -895,6 +1200,23 @@ class MainActivity : ComponentActivity(), AppActions {
             notes = candidate
             localAiRuntime.dropNotesFromSemanticIndex(ids)
             ids.forEach { entityIndexStore.delete(it) }
+            if (selectedId in ids) { speakerPlayer?.release(); speakerPlayer = null; speakerTranscript = null }
+            // Keep sidecars through the snackbar undo window, then remove orphaned audio too.
+            Handler(Looper.getMainLooper()).postDelayed({
+                ids.filterNot { id -> notes.any { it.id == id } }.forEach { id ->
+                    runCatching {
+                        val source = speakerTranscriptStore.load(id)?.audioPath
+                        speakerTranscriptStore.delete(id)
+                        source?.let { path ->
+                            val uri = Uri.parse(path)
+                            if (uri.scheme == "file") {
+                                val file = File(uri.path.orEmpty())
+                                if (file.canonicalPath.startsWith(filesDir.canonicalPath + File.separator)) file.delete()
+                            }
+                        }
+                    }.onFailure { Log.w("SpeakerDiarization", "Could not remove deleted note audio", it) }
+                }
+            }, 15_000L)
             // A note deleted from an active search list disappears from it immediately.
             searchResults = searchResults?.filterNot { it.id in ids }
             searchPreviews = searchPreviews.filterKeys { it !in ids }
@@ -903,11 +1225,11 @@ class MainActivity : ComponentActivity(), AppActions {
             if (aiUndoAfter?.id in ids) invalidateAiUndoSnapshot()
             if (aiReview != null && aiReview?.noteId in ids) dismissAiReview()
             selectedId = selectedId?.takeUnless { it in ids }
-            showMessage(
-                if (removed.size == 1) "Заметка удалена" else "Удалено заметок: ${removed.size}",
-                actionLabel = "Отменить",
+            postMessage(
+                if (removed.size == 1) getString(R.string.note_deleted_snackbar) else getString(R.string.notes_deleted_snackbar, removed.size),
+                actionLabel = getString(R.string.common_undo),
             ) { restoreNotes(removed) }
-        }.onFailure { showMessage(it.message ?: "Не удалось удалить заметку") }
+        }.onFailure { postMessage(it.message ?: getString(R.string.note_delete_failed)) }
     }
 
     private fun restoreNotes(removed: List<Note>) {
@@ -916,7 +1238,7 @@ class MainActivity : ComponentActivity(), AppActions {
         val candidate = (notes + resurrected).sortedForDisplay()
         runCatching { repository.save(candidate) }
             .onSuccess { notes = candidate }
-            .onFailure { showMessage("Не удалось восстановить заметку: ${it.message.orEmpty()}") }
+            .onFailure { postMessage(getString(R.string.note_restore_failed, it.message.orEmpty())) }
     }
 
     override fun openModels() {
@@ -964,14 +1286,17 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun setLanguages(selection: LanguageSelection) {
         val resolved = LanguageSelection.resolve(selection.allowed, selection.startLanguage, supportedLanguages)
         runCatching { languageSettings.save(resolved.allowed, resolved.startLanguage) }
-            .onFailure { showMessage("Не удалось сохранить языки распознавания"); return }
+            .onFailure { postMessage(getString(R.string.lang_save_failed)); return }
         languageSelection = resolved
+        // Keep the dictation picker sheet reactive: it shows the pending whitelist even while
+        // the current recording's decoder still runs with the start-time languages.
+        if (isRecording) recordingLanguages = resolved
         Log.i(MODEL_LOG_TAG, "languages set: ${resolved.languagesCsv} (start ${resolved.startLanguage})")
     }
 
     override fun dictionaryAdd(source: String, replacement: String): String? {
         if (dictionaryStore.add(source, replacement) == null) {
-            return RecognitionCorrector.validate(source, replacement, dictionaryRules) ?: "Правило не добавлено"
+            return correctorError(RecognitionCorrector.validate(source, replacement, dictionaryRules)) ?: getString(R.string.dict_rule_not_added)
         }
         refreshDictionary()
         return null
@@ -979,7 +1304,7 @@ class MainActivity : ComponentActivity(), AppActions {
 
     override fun dictionaryUpdate(id: Long, source: String, replacement: String): String? {
         if (!dictionaryStore.update(id, source, replacement)) {
-            return RecognitionCorrector.validate(source, replacement, dictionaryRules, id) ?: "Не удалось изменить правило"
+            return correctorError(RecognitionCorrector.validate(source, replacement, dictionaryRules, id)) ?: getString(R.string.dict_rule_edit_failed)
         }
         refreshDictionary()
         return null
@@ -1017,7 +1342,7 @@ class MainActivity : ComponentActivity(), AppActions {
     /** Every local model in display order: speech, text, search, then the text-recognition kit. */
     private fun modelCards() = coreModelCards() + listOf(
         ModelCardUi(
-            title = "Распознавание текста",
+            title = getString(R.string.ocr_kit_title),
             installed = ocrInstalled,
             progress = OcrModelKit.models.firstNotNullOfOrNull { aiProgress[it] },
             error = OcrModelKit.models.firstNotNullOfOrNull { aiErrors[it] },
@@ -1030,7 +1355,7 @@ class MainActivity : ComponentActivity(), AppActions {
             checking = OcrModelKit.models.any { it in recoveringModels },
             queued = modelChainRunning && !ocrInstalled &&
                 OcrModelKit.models.none { it in aiProgress || it in recoveringModels },
-            effectWhenRemoved = "«Из изображения» и «Снять фото» перестанут распознавать текст, пока комплект не будет загружен снова.",
+            effectWhenRemoved = getString(R.string.delete_warning_ocr),
         ),
     )
 
@@ -1081,11 +1406,11 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun improveText(id: Long, action: NoteTextAction, selectionStart: Int, selectionEnd: Int) {
         if (aiReview != null) return
         if (!qwenInstalled) {
-            showMessage("Загрузите модель улучшения текста в настройках")
+            postMessage(getString(R.string.ai_model_missing))
             return
         }
         if (isRecording || isFinishingRecording) {
-            showMessage("Дождитесь завершения диктовки перед обработкой текста")
+            postMessage(getString(R.string.ai_dictation_busy))
             return
         }
         val note = notes.firstOrNull { it.id == id } ?: return
@@ -1094,7 +1419,7 @@ class MainActivity : ComponentActivity(), AppActions {
         // A title is always made for the whole note; the other actions honour the selection.
         val selection = if (start < end && action != NoteTextAction.TITLE) start until (end - 1) else null
         if (selection == null && note.text.isBlank()) {
-            showMessage("В заметке нет текста для обработки")
+            postMessage(getString(R.string.ai_empty_note))
             return
         }
         startImprovement(note, action, selection, TextProcessingCheckpointMode.RESUME)
@@ -1128,7 +1453,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 (action == NoteTextAction.TITLE && current.title != note.title)) {
                 aiReview = review.copy(
                     isRunning = false, isCancelling = false, progress = null,
-                    error = "Заметка изменилась во время обработки. Запустите улучшение ещё раз.",
+                    error = getString(R.string.ai_note_changed),
                 )
                 return@processNoteText
             }
@@ -1136,7 +1461,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 if (suggestion.sourceSnapshot != source) {
                     aiReview = review.copy(
                         isRunning = false, isCancelling = false, progress = null,
-                        error = "Исходный текст изменился. Запустите улучшение ещё раз.",
+                        error = getString(R.string.ai_source_changed),
                     )
                 } else {
                     aiReview = review.copy(
@@ -1150,8 +1475,8 @@ class MainActivity : ComponentActivity(), AppActions {
             }.onFailure { error ->
                 aiReview = review.copy(
                     isRunning = false, isCancelling = false, progress = null,
-                    error = if (error is CancellationException) "Обработка остановлена. Готовые фрагменты сохранены; можно продолжить."
-                    else error.message ?: "Не удалось улучшить текст",
+                    error = if (error is CancellationException) getString(R.string.ai_stopped_partial)
+                    else error.message ?: getString(R.string.ai_improve_failed),
                 )
             }
         }
@@ -1167,19 +1492,19 @@ class MainActivity : ComponentActivity(), AppActions {
         val titleConflict = isTitle && note.title.isNotBlank() && note.title != result
         if (note.text != review.originalText || titleConflict) {
             aiReview = null
-            showMessage("Заметка изменилась. Предложение не применено; запустите улучшение ещё раз.")
+            postMessage(getString(R.string.ai_apply_note_changed))
             return
         }
         val after = if (isTitle) note.copy(title = result.trim().take(MAX_AUTO_TITLE_CHARS), updatedAt = note.updatedAt)
         else note.copy(text = result, updatedAt = System.currentTimeMillis())
         val previousSnapshotRead = runCatching { aiUndoSnapshotStore.read() }
         if (previousSnapshotRead.isFailure) {
-            showMessage("Не удалось прочитать текущий снимок отмены. Предложение не применено.")
+            postMessage(getString(R.string.ai_undo_read_failed))
             return
         }
         val previousSnapshot = previousSnapshotRead.getOrNull()
         if (runCatching { aiUndoSnapshotStore.write(AiUndoSnapshot(note, after)) }.isFailure) {
-            showMessage("Не удалось сохранить снимок отмены. Предложение не применено.")
+            postMessage(getString(R.string.ai_undo_save_failed))
             return
         }
         val saved = saveEditedNoteAt(note.id, after.title, after.text, after.updatedAt, preserveAiUndoSnapshot = true)
@@ -1188,9 +1513,9 @@ class MainActivity : ComponentActivity(), AppActions {
             aiUndoAfter = after
             aiReview = null
             if (review.unchangedChunks > 0) {
-                showMessage("Фрагментов оставлено без изменений: ${review.unchangedChunks}")
+                postMessage(getString(R.string.ai_unchanged_chunks, review.unchangedChunks))
             } else if (!isTitle) {
-                showMessage("Изменения применены", actionLabel = "Отменить") { restoreAiOriginal() }
+                postMessage(getString(R.string.ai_applied_undoable), actionLabel = getString(R.string.common_undo)) { restoreAiOriginal() }
             }
         } else {
             runCatching {
@@ -1198,7 +1523,7 @@ class MainActivity : ComponentActivity(), AppActions {
             }
             aiUndoBefore = previousSnapshot?.original
             aiUndoAfter = previousSnapshot?.expectedAfter
-            showMessage("Не удалось сохранить предложение. Повторите применение после устранения ошибки.")
+            postMessage(getString(R.string.ai_apply_save_failed))
         }
     }
 
@@ -1246,41 +1571,41 @@ class MainActivity : ComponentActivity(), AppActions {
                     .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, action.endMillis)
                     .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, action.location)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                launchEntityIntent(intent, "Не найден календарь")
+                launchEntityIntent(intent, getString(R.string.entity_calendar_missing))
             }
             is com.example.speechnotes.entities.EntitySystemAction.Reminder -> {
                 val scheduled = reminderStore.schedule(action.timeMillis, action.label, action.noteId)
                 if (!scheduled) {
-                    showMessage("Не удалось поставить напоминание")
+                    postMessage(getString(R.string.entity_reminder_failed))
                     return
                 }
                 val notificationsBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 when {
-                    notificationsBlocked -> showMessage("Напоминание установлено; разрешите уведомления, чтобы оно появилось")
-                    else -> showMessage("Напоминание установлено")
+                    notificationsBlocked -> postMessage(getString(R.string.entity_reminder_set_quiet))
+                    else -> postMessage(getString(R.string.entity_reminder_set))
                 }
             }
             is com.example.speechnotes.entities.EntitySystemAction.Url -> {
                 if (action.url.isBlank()) return
-                launchEntityIntent(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)), "Нет приложения для ссылок")
+                launchEntityIntent(Intent(Intent.ACTION_VIEW, Uri.parse(action.url)), getString(R.string.entity_link_no_app))
             }
             is com.example.speechnotes.entities.EntitySystemAction.Dial -> {
                 if (action.phone.isBlank()) return
                 launchEntityIntent(
                     Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + action.phone.filter { it.isDigit() || it == '+' })),
-                    "Не найдено приложение для звонков",
+                    getString(R.string.entity_dial_missing),
                 )
             }
             is com.example.speechnotes.entities.EntitySystemAction.Email -> {
                 if (action.to.isBlank()) return
-                launchEntityIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$action.to")), "Не найден почтовый клиент")
+                launchEntityIntent(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$action.to")), getString(R.string.entity_mail_missing))
             }
             is com.example.speechnotes.entities.EntitySystemAction.Map -> {
                 if (action.query.isBlank()) return
                 launchEntityIntent(
                     Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(action.query))),
-                    "Не найдено приложение с картами",
+                    getString(R.string.entity_maps_missing),
                 )
             }
         }
@@ -1288,7 +1613,7 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private fun launchEntityIntent(intent: Intent, failureText: String) {
         runCatching { startActivity(intent) }
-            .onFailure { showMessage(failureText) }
+            .onFailure { postMessage(failureText) }
     }
 
     /** The editor reports fresh recognition; it persists with a debounce, off the UI thread. */
@@ -1318,7 +1643,7 @@ class MainActivity : ComponentActivity(), AppActions {
         pendingDictationInsertion = null
         // The transcript stays available as its own note whenever the insertion was not completed.
         if (notes.any { it.id == pending.temporaryNoteId }) {
-            showMessage("Расшифровка сохранена отдельной заметкой, потому что исходная позиция изменилась.")
+            postMessage(getString(R.string.audio_import_save_separate))
         }
     }
 
@@ -1351,22 +1676,22 @@ class MainActivity : ComponentActivity(), AppActions {
     private fun requestRecording() {
         if (!modelInstalled || !TinyAsrEngine.isAvailable()) {
             recordingTarget = null
-            showMessage("Загрузите модель распознавания в настройках")
+            postMessage(getString(R.string.asr_model_missing))
             return
         }
         if (aiReview?.isRunning == true) {
             recordingTarget = null
-            showMessage("Дождитесь завершения обработки текста")
+            postMessage(getString(R.string.ai_processing_busy))
             return
         }
         if (pendingDictationInsertion != null) {
             recordingTarget = null
-            announceDictationIssue("Сначала завершите вставку или сохраните диктовку отдельной заметкой.")
+            announceDictationIssue(getString(R.string.insertion_busy))
             return
         }
         if (recoveryReadFailed || recoverySnapshot != null) {
             recordingTarget = null
-            storageError = "Сначала восстановите незавершённую диктовку или устраните ошибку её чтения."
+            storageError = getString(R.string.recovery_blocker)
             return
         }
         val needed = mutableListOf<String>()
@@ -1391,10 +1716,24 @@ class MainActivity : ComponentActivity(), AppActions {
         voiceActivity = false
         waveform.reset()
         sessionCorrections.clear()
+        recordingAudioFile = null
+        liveSpeakerTurns = emptyList()
+        liveSpeakerTranscript = null
         recordingStartedAtElapsedMillis = SystemClock.elapsedRealtime()
         isCancellingRecording = false
         recordingPaused = false
         usingTinyAsr = tinyAsrEngine != null
+        // Every session starts without separation; the on-screen toggle enables it for this
+        // recording only — including mid-session, without interrupting the capture.
+        sessionDiarizationEnabled = false
+        liveSpeakerError = null
+        liveSpeakerCoverageMs = 0L
+        captureSamples.set(0L)
+        liveSpeakerTurns = emptyList()
+        liveSpeakerTranscript = null
+        liveSpeakerRefreshGeneration++
+        liveDiarization?.stop()
+        liveDiarization = if (sessionDiarizationEnabled) buildLiveDiarization(0L) else null
         recordingLanguages = languageSelection
         dictationLanguageStatus = SpeechLanguageStatus.WaitingForSpeech
         recordingPausedTotalMillis = 0L
@@ -1414,6 +1753,9 @@ class MainActivity : ComponentActivity(), AppActions {
             tinyAsrEngine?.languages = languageSelection.allowed
             tinyAsrEngine?.startLanguage = languageSelection.startLanguage
             tinyAsrEngine?.updateCorrectionRules(dictionaryStore.rules() + sessionCorrections)
+            // Archive from the first block whenever the model exists: enabling separation
+            // mid-recording needs the whole timeline for the final refinement to align.
+            tinyAsrEngine?.archiveAudio = diarizationInstalled
             tinyAsrEngine?.start()
         } else {
             speechEngine.release()
@@ -1454,6 +1796,14 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     private fun discardRecording() {
+        liveDiarization?.stop()
+        liveDiarization = null
+        recordingAudioFile?.delete()
+        recordingAudioFile = null
+        liveSpeakerTurns = emptyList()
+        liveSpeakerTranscript = null
+        liveSpeakerCoverageMs = 0L
+        liveSpeakerRefreshGeneration++
         finishRecordingHaptic()
         DictationControls.clear()
         DictationNotifications.clear(this)
@@ -1473,6 +1823,8 @@ class MainActivity : ComponentActivity(), AppActions {
      * title (see [scheduleTitleSuggestion]) while the note is already safe.
      */
     private fun saveCompletedRecording() {
+        liveDiarization?.stop()
+        liveDiarization = null
         finishRecordingHaptic()
         DictationControls.clear()
         DictationNotifications.clear(this)
@@ -1485,13 +1837,15 @@ class MainActivity : ComponentActivity(), AppActions {
         val insertionTarget = recordingTarget
         val journalSnapshot = if (usingTinyAsr) runCatching { dictationJournal.read() }.getOrElse {
             recoveryReadFailed = true
-            storageError = "Не удалось прочитать журнал диктовки: ${it.message.orEmpty()}"
+            storageError = getString(R.string.journal_read_failed, it.message.orEmpty())
             null
         } else null
         // Pieces come first: a fix made during the recording lives there and nowhere else.
         val text = listOf(dictationPieces.transcriptText().ifBlank { journalSnapshot?.transcript.orEmpty() }, partialText)
             .filter(String::isNotBlank).joinToString(" ").trim()
         if (text.isBlank()) {
+            recordingAudioFile?.delete()
+            recordingAudioFile = null
             if (journalSnapshot != null) {
                 if (!runCatching { dictationJournal.discard(journalSnapshot.noteId) }.getOrDefault(false)) refreshDictationRecovery()
             }
@@ -1503,14 +1857,14 @@ class MainActivity : ComponentActivity(), AppActions {
         val preserveEmptyTargetDraft = insertionTarget != null && insertionTarget.noteId == draftId &&
             insertionTarget.title.isBlank() && insertionTarget.body.isBlank()
         if (!preserveEmptyTargetDraft && !finishPendingDraft()) {
-            keepUnsavedDictation(text, journalSnapshot, "Не удалось сохранить прежний черновик.")
+            keepUnsavedDictation(text, journalSnapshot, getString(R.string.draft_prev_save_failed))
             return
         }
         val now = System.currentTimeMillis()
         val id = journalSnapshot?.noteId ?: maxOf(now, (notes.maxOfOrNull(Note::id) ?: 0L) + 1L)
         if (notes.any { it.id == id }) {
             recordingTarget = null
-            storageError = "Не удалось сохранить диктовку: совпал идентификатор заметки. Журнал сохранён."
+            storageError = getString(R.string.dict_id_collision)
             refreshDictationRecovery()
             dictationPieces = emptyList()
             partialText = ""
@@ -1524,6 +1878,12 @@ class MainActivity : ComponentActivity(), AppActions {
         }
             .onSuccess {
                 notes = candidate
+                val audioFile = recordingAudioFile
+                recordingAudioFile = null
+                if (audioFile != null && sessionDiarizationEnabled && diarizationInstalled) {
+                    scheduleSpeakerRefinement(id, text, Uri.fromFile(audioFile), audioFile,
+                        timedUtterances(text, journalSnapshot?.segments.orEmpty()))
+                } else audioFile?.delete()
                 if (preserveEmptyTargetDraft) draftId = null
                 if (insertionTarget != null) {
                     // The transcript is now durable as its own note. Acknowledge the journal
@@ -1544,8 +1904,8 @@ class MainActivity : ComponentActivity(), AppActions {
                     } else {
                         if (journalSnapshot != null) refreshDictationRecovery()
                         announceDictationIssue(
-                            if (!journalAcknowledged) "Диктовка сохранена отдельной заметкой; не удалось завершить журнал восстановления."
-                            else "Диктовка сохранена отдельной заметкой, но исходная позиция изменилась.",
+                            if (!journalAcknowledged) getString(R.string.insertion_journal_failed)
+                            else getString(R.string.insertion_position_changed),
                         )
                     }
                 } else {
@@ -1553,23 +1913,30 @@ class MainActivity : ComponentActivity(), AppActions {
                         if (!runCatching { dictationJournal.acknowledgeSaved(snapshot.noteId) }.getOrDefault(false)) refreshDictationRecovery()
                     }
                     scheduleTitleSuggestion(note.id)
+                    postMessage(getString(R.string.note_saved_snackbar))
                 }
             }
             .onFailure { error ->
+                recordingAudioFile?.delete()
+                recordingAudioFile = null
                 // Keep the transcript recoverable as a draft if committing the note list fails.
                 runCatching { repository.saveDraft(note) }
                     .onSuccess {
                         notes = candidate
                         draftId = id
                         if (insertionTarget == null) { selectedId = id; loadEntityCache(id) }
-                        showMessage("Запись сохранена отдельной заметкой как черновик. Завершите сохранение в редакторе.")
+                        postMessage(getString(R.string.dict_draft_note))
                     }
                     .onFailure {
-                        keepUnsavedDictation(text, journalSnapshot, "Не удалось записать заметку: ${error.message ?: "ошибка хранилища"}.")
+                        keepUnsavedDictation(text, journalSnapshot, getString(R.string.dict_write_failed, error.message ?: getString(R.string.storage_error_generic)))
                     }
                 if (journalSnapshot != null) refreshDictationRecovery()
             }
         recordingTarget = null
+        liveSpeakerTurns = emptyList()
+        liveSpeakerTranscript = null
+        liveSpeakerCoverageMs = 0L
+        liveSpeakerRefreshGeneration++
         dictationPieces = emptyList()
         partialText = ""
     }
@@ -1582,12 +1949,12 @@ class MainActivity : ComponentActivity(), AppActions {
         if (journalSnapshot != null) {
             // Everything finalized is still in the journal; the recovery dialog offers it right away.
             refreshDictationRecovery()
-            dictationError = "$reason Журнал записи сохранён для восстановления."
+            dictationError = "$reason ${getString(R.string.keep_journal_suffix)}"
         } else {
             copyToClipboard(text)
-            dictationError = "$reason Текст записи скопирован в буфер обмена."
+            dictationError = "$reason ${getString(R.string.keep_clipboard_suffix)}"
         }
-        showMessage(dictationError.orEmpty())
+        postMessage(dictationError.orEmpty())
     }
 
     private fun restoreDictation(snapshot: DictationRecoverySnapshot) {
@@ -1595,14 +1962,14 @@ class MainActivity : ComponentActivity(), AppActions {
         val existing = notes.firstOrNull { it.id == snapshot.noteId }
         if (existing != null) {
             if (snapshot.transcript.isNotBlank() && !existing.text.startsWith(snapshot.transcript)) {
-                storageError = "Найдена заметка с тем же идентификатором. Журнал диктовки сохранён."
+                storageError = getString(R.string.dict_recovery_collision)
                 return
             }
         } else if (snapshot.transcript.isNotBlank()) {
             val text = snapshot.transcript
             val candidate = listOf(Note(snapshot.noteId, "", text, System.currentTimeMillis())) + notes
             if (runCatching { repository.save(candidate) }.onFailure {
-                    storageError = "Не удалось восстановить диктовку: ${it.message.orEmpty()}"
+                    storageError = getString(R.string.dict_restore_failed, it.message.orEmpty())
                 }.isFailure) return
             notes = candidate.sortedForDisplay()
         }
@@ -1610,12 +1977,12 @@ class MainActivity : ComponentActivity(), AppActions {
             recoverySnapshot = null
             selectedId = snapshot.noteId.takeIf { id -> notes.any { it.id == id } }
             selectedId?.let(::loadEntityCache)
-        } else storageError = "Диктовка сохранена, но журнал пока не удалось очистить."
+        } else storageError = getString(R.string.dict_journal_cleanup_failed)
     }
 
     private fun announceDictationIssue(message: String) {
         if (isRecording || isFinishingRecording) dictationError = message
-        showMessage(message)
+        postMessage(message)
     }
 
     override fun stopRecording() = finishRecording(save = true)
@@ -1641,7 +2008,7 @@ class MainActivity : ComponentActivity(), AppActions {
      */
     override fun applyRecognitionFix(source: String, replacement: String, remember: Boolean, replaceAll: Boolean): String? {
         val pieces = dictationPieces
-        if (pieces.isEmpty()) return "Нет распознанного текста"
+        if (pieces.isEmpty()) return getString(R.string.fix_empty)
         if (remember) {
             val existing = dictionaryRules.firstOrNull { it.source.equals(source, ignoreCase = true) }
             // The misrecognition may already have a rule, switched off or with another fix: reuse it.
@@ -1651,7 +2018,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     if (existing.enabled || dictionaryStore.setEnabled(existing.id, true)) existing.copy(enabled = true) else null
                 else -> if (dictionaryStore.update(existing.id, source, replacement)) existing.copy(replacement = replacement) else null
             }
-            if (stored == null) return "Не удалось сохранить правило в словаре"
+            if (stored == null) return getString(R.string.fix_rule_save_failed)
         }
         sessionCorrections.removeAll { it.source.equals(source, ignoreCase = true) }
         val rule = DictionaryRule(sessionCorrectionId--, source, replacement)
@@ -1661,12 +2028,12 @@ class MainActivity : ComponentActivity(), AppActions {
         }
         if (updated == before) {
             if (remember) refreshDictionary()
-            return "Нет совпадений в распознанном тексте"
+            return getString(R.string.fix_no_matches)
         }
         sessionCorrections += rule
         dictationPieces = updated
         refreshDictionary()
-        showMessage("Исправлено", actionLabel = "Отменить") {
+        postMessage(getString(R.string.fix_applied_snackbar), actionLabel = getString(R.string.common_undo)) {
             dictationPieces = before
             sessionCorrections -= rule
             tinyAsrEngine?.updateCorrectionRules(activeCorrectionRules())
@@ -1724,6 +2091,11 @@ class MainActivity : ComponentActivity(), AppActions {
         searchHandler.removeCallbacksAndMessages(null)
         modelSizeExecutor.shutdownNow()
         imageImportExecutor.shutdownNow()
+        liveDiarization?.stop()
+        liveDiarization = null
+        speakerPlayer?.release()
+        speakerPlayer = null
+        speakerWorker.shutdown()
         if (isFinishing) {
             cameraOutputFile?.delete()
             capturedImageFile?.delete()
@@ -1793,7 +2165,7 @@ class MainActivity : ComponentActivity(), AppActions {
         val id = maxOf(now, (notes.maxOfOrNull(Note::id) ?: 0L) + 1L)
         val title = subject.trim().takeIf(String::isNotBlank)
             ?.take(80)
-            ?: text.lineSequence().first().trim().take(80).ifBlank { "Общий текст" }
+            ?: text.lineSequence().first().trim().take(80).ifBlank { getString(R.string.share_text_fallback_title) }
         val note = Note(id, title, text, now)
         val candidate = (listOf(note) + notes).sortedForDisplay()
         runCatching {
@@ -1801,21 +2173,21 @@ class MainActivity : ComponentActivity(), AppActions {
         }.onSuccess {
             notes = candidate
             if (editorOpen) {
-                showMessage("Текст сохранён отдельной заметкой; текущая заметка и черновик остались открыты")
+                postMessage(getString(R.string.save_text_separate))
             } else {
                 draftId = null
                 selectedId = id
                 loadEntityCache(id)
                 updateDraftShortcut()
             }
-        }.onFailure { error -> showMessage("Не удалось сохранить текст: ${error.message.orEmpty()}") }
+        }.onFailure { error -> postMessage(getString(R.string.save_text_failed, error.message.orEmpty())) }
     }
 
     private fun routeShortcut(intent: android.content.Intent?) {
         val destination = ShortcutNavigation.destination(intent) ?: return
         // Do not discard an editor's pending debounce or interrupt an active recording.
         if (isRecording || isFinishingRecording || (selectedId != null && destination != ShortcutNavigation.Destination.CONTINUE_DRAFT)) {
-            showMessage("Завершите текущую заметку или запись")
+            postMessage(getString(R.string.note_editor_busy))
             return
         }
         when (destination) {
@@ -1837,7 +2209,7 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private fun requestPinnedShortcut(destination: ShortcutNavigation.Destination) {
         val supported = runCatching { ShortcutNavigation.requestPinnedShortcut(this, destination) }.getOrDefault(false)
-        if (!supported) showMessage("Закрепление ярлыков недоступно")
+        if (!supported) postMessage(getString(R.string.shortcut_pin_unavailable))
     }
 
     override fun dismissModelOnboarding() {
@@ -1873,7 +2245,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 result.onSuccess { matches ->
                     if (matches.isNotEmpty() && !semanticSearchAnnounced) {
                         semanticSearchAnnounced = true
-                        showMessage("Совпадения упорядочены по смыслу — работает модель «Поиск по смыслу»")
+                        postMessage(getString(R.string.search_semantic_snackbar))
                     }
                     val exactIds = exact.map(Note::id).toSet()
                     val semanticOrdered = matches
@@ -1885,7 +2257,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     searchResults = exact + semanticOrdered
                 }.onFailure { error ->
                     Log.w(MODEL_LOG_TAG, "Semantic search failed; text matches stay", error)
-                    showMessage("Семантический поиск недоступен: ${error.message}. Показаны текстовые совпадения.")
+                    postMessage(getString(R.string.search_semantic_failed, error.message))
                 }
             }
         }, 350L)
@@ -1896,21 +2268,21 @@ class MainActivity : ComponentActivity(), AppActions {
         val after = aiUndoAfter ?: return
         val current = notes.firstOrNull { it.id == after.id } ?: return
         if (current.title != after.title || current.text != after.text) {
-            showMessage("Заметка изменилась после обработки; автоматическое восстановление отменено.")
+            postMessage(getString(R.string.ai_restored_cancelled))
             return
         }
         if (saveEditedNoteAt(before.id, before.title, before.text, System.currentTimeMillis(), preserveAiUndoSnapshot = true)) {
             aiUndoBefore = null
             aiUndoAfter = null
             runCatching { aiUndoSnapshotStore.clear() }.onFailure {
-                showMessage("Исходный текст восстановлен, но снимок отмены не удалось очистить.")
+                postMessage(getString(R.string.ai_restored_snapshot_left))
             }
-        } else showMessage("Не удалось восстановить исходный текст.")
+        } else postMessage(getString(R.string.ai_restore_failed))
     }
 
     private fun restoreStoredAiUndo() {
         val snapshot = runCatching { aiUndoSnapshotStore.read() }.getOrElse { error ->
-            showMessage("Не удалось прочитать снимок отмены: ${error.message.orEmpty()}")
+            postMessage(getString(R.string.ai_undo_read_failed_ctx, error.message.orEmpty()))
             return
         } ?: return
         val current = notes.firstOrNull { it.id == snapshot.expectedAfter.id }
@@ -1921,29 +2293,47 @@ class MainActivity : ComponentActivity(), AppActions {
             aiUndoBefore = null
             aiUndoAfter = null
             runCatching { aiUndoSnapshotStore.clear() }.onFailure { error ->
-                showMessage("Снимок отмены устарел и не удалось его очистить: ${error.message.orEmpty()}")
+                postMessage(getString(R.string.ai_undo_stale_cleanup, error.message.orEmpty()))
             }
         }
     }
 
-    /** Every local model in display order: speech, text, search. */
+    /** Every local model in display order. Speaker weights form one optional package. */
     private fun coreModelCards() = listOf(
         ModelCardUi(
-            title = "Распознавание речи",
+            title = getString(R.string.delete_title_speech),
             installed = modelInstalled,
             progress = modelDownloadProgress,
             error = modelDownloadError,
-            category = "TinyASR · en-ru-uk",
+            // The speech kit is more than one model: ASR decoder, VAD and the tinylid classifier.
+            category = "TinyASR · VAD · tinylid · ru, en, uk",
             icon = R.drawable.ic_shortcut_dictation,
             installedSizeBytes = speechModelBytes,
             onDownload = { downloadModel() },
             onDelete = ::deleteModel,
             expectedSizeBytes = modelDownloadManager.expectedSizeBytes(),
-            effectWhenRemoved = "Диктовка и голосовой ввод в заметку перестанут работать, пока модель не будет загружена снова.",
+            effectWhenRemoved = getString(R.string.delete_warning_speech),
         ),
     ) + listOf(
         ModelCardUi(
-            title = "Улучшение текста",
+            title = getString(R.string.diarization_title),
+            installed = diarizationInstalled,
+            progress = diarizationDownloadProgress,
+            error = diarizationDownloadError,
+            // Name the actual weights: pyannote powerset segmentation plus the ReDimNet speaker encoder.
+            category = "pyannote segmentation-3.0 · ReDimNet2 B3",
+            icon = R.drawable.ic_group_24,
+            // Skip the file check while the download holds the install lock: reading it here
+            // blocked the main thread for as long as the download itself.
+            installedSizeBytes = if (diarizationDownloadProgress == null) diarizationModels.installedSizeBytes() else null,
+            onDownload = ::downloadDiarizationModel,
+            onDelete = ::deleteDiarizationModel,
+            expectedSizeBytes = diarizationModels.expectedSizeBytes,
+            optional = true,
+            effectWhenRemoved = getString(R.string.diarization_delete_warning),
+        ),
+        ModelCardUi(
+            title = getString(R.string.delete_title_ai),
             installed = qwenInstalled,
             progress = aiProgress[Model.QWEN_CORRECTION],
             error = aiErrors[Model.QWEN_CORRECTION],
@@ -1955,14 +2345,14 @@ class MainActivity : ComponentActivity(), AppActions {
             expectedSizeBytes = Model.QWEN_CORRECTION.sizeBytes,
             checking = Model.QWEN_CORRECTION in recoveringModels,
             queued = modelChainRunning && !qwenInstalled && Model.QWEN_CORRECTION !in aiProgress && Model.QWEN_CORRECTION !in recoveringModels,
-            effectWhenRemoved = "Действия «Улучшить»: исправление ошибок, структура, чек-листы и заголовки станут недоступны.",
+            effectWhenRemoved = getString(R.string.delete_warning_ai),
         ),
         ModelCardUi(
-            title = "Поиск по смыслу",
+            title = getString(R.string.delete_title_search),
             installed = embeddingInstalled,
             progress = aiProgress[Model.EMBEDDING_SEARCH],
             error = aiErrors[Model.EMBEDDING_SEARCH],
-            category = "EmbeddingGemma",
+            category = "EmbeddingGemma 2 270M",
             icon = R.drawable.ic_search_24,
             installedSizeBytes = embeddingModelBytes,
             onDownload = { downloadAiModel(Model.EMBEDDING_SEARCH) },
@@ -1970,7 +2360,7 @@ class MainActivity : ComponentActivity(), AppActions {
             expectedSizeBytes = Model.EMBEDDING_SEARCH.sizeBytes,
             checking = Model.EMBEDDING_SEARCH in recoveringModels,
             queued = modelChainRunning && !embeddingInstalled && Model.EMBEDDING_SEARCH !in aiProgress && Model.EMBEDDING_SEARCH !in recoveringModels,
-            effectWhenRemoved = "Поиск останется обычным текстовым: заметки будут находиться только по точному совпадению слов.",
+            effectWhenRemoved = getString(R.string.delete_warning_search),
         ),
     )
 
@@ -1985,7 +2375,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 recoveringModels = recoveringModels - model
                 result.onSuccess { recovered ->
                     // The only way a complete-looking file is rejected is a checksum mismatch.
-                    if (!recovered) aiErrors = aiErrors + (model to "Файл модели повреждён. Загрузите его ещё раз.")
+                    if (!recovered) aiErrors = aiErrors + (model to getString(R.string.models_corrupted))
                     when (model) {
                         Model.QWEN_CORRECTION -> qwenInstalled = recovered
                         Model.EMBEDDING_SEARCH -> embeddingInstalled = recovered
@@ -1994,7 +2384,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     if (recovered) refreshInstalledModelSizes()
                 }.onFailure { error ->
                     Log.w(MODEL_LOG_TAG, "Could not verify ${model.fileName}", error)
-                    aiErrors = aiErrors + (model to "Не удалось проверить файл модели. Загрузите её ещё раз.")
+                    aiErrors = aiErrors + (model to getString(R.string.models_check_failed))
                 }
             }
         }
@@ -2035,6 +2425,50 @@ class MainActivity : ComponentActivity(), AppActions {
         return true
     }
 
+    override fun setAppLanguage(language: AppLanguage) {
+        if (language == currentAppLanguage) return
+        // Android 13+ recreates the activity through the system LocaleManager; older versions
+        // store the preference and need an explicit recreate to re-wrap the base context.
+        val needsRecreate = AppLocales.apply(this, language)
+        currentAppLanguage = language
+        if (needsRecreate) recreate()
+    }
+
+    override fun downloadDiarizationModel() {
+        if (diarizationDownloadProgress != null) return
+        diarizationDownloadError = null
+        diarizationDownloadProgress = 0
+        diarizationDownload = diarizationModels.download(
+            onProgress = { diarizationDownloadProgress = it },
+            onResult = { result ->
+                diarizationDownload = null
+                diarizationDownloadProgress = null
+                result.onSuccess {
+                    diarizationInstalled = true
+                    refreshInstalledModelSizes()
+                }.onFailure { error ->
+                    if (error !is CancellationException) diarizationDownloadError = downloadErrorMessage(error)
+                }
+            },
+        )
+    }
+
+    override fun cancelDiarizationDownload() {
+        diarizationDownload?.cancel()
+    }
+
+    private fun deleteDiarizationModel() {
+        if (diarizationDownloadProgress != null) cancelDiarizationDownload()
+        if (diarizationModels.delete()) {
+            diarizationInstalled = false
+            // A recording in progress loses its separation engine together with its weights.
+            sessionDiarizationEnabled = false
+            liveDiarization?.stop()
+            liveDiarization = null
+            refreshInstalledModelSizes()
+        } else diarizationDownloadError = getString(R.string.models_delete_package_failed)
+    }
+
     private fun downloadAiModel(model: Model, onSuccess: (() -> Unit)? = null): Boolean {
         if (aiProgress.isNotEmpty() || recoveringModels.isNotEmpty()) return false
         aiErrors = aiErrors - model
@@ -2063,8 +2497,8 @@ class MainActivity : ComponentActivity(), AppActions {
 
     /** Model servers and checksums speak English; the person reading the card does not have to. */
     private fun downloadErrorMessage(error: Throwable): String = when (error) {
-        is java.io.IOException -> "Не удалось скачать модель: проверьте подключение и повторите попытку."
-        else -> error.message?.takeIf(String::isNotBlank) ?: "Не удалось установить модель"
+        is java.io.IOException -> getString(R.string.models_download_failed)
+        else -> error.message?.takeIf(String::isNotBlank) ?: getString(R.string.models_install_failed)
     }
 
     /** First line trimmed to a word boundary with an ellipsis, so auto titles never cut mid-word. */
@@ -2081,7 +2515,7 @@ class MainActivity : ComponentActivity(), AppActions {
         if (deleted) resetAiRuntime()
         if (model == Model.QWEN_CORRECTION) qwenInstalled = !deleted else embeddingInstalled = !deleted
         if (deleted) refreshInstalledModelSizes()
-        if (!deleted) aiErrors = aiErrors + (model to "Не удалось удалить модель")
+        if (!deleted) aiErrors = aiErrors + (model to getString(R.string.models_delete_failed))
     }
 
     private fun deleteModel() {
@@ -2090,7 +2524,7 @@ class MainActivity : ComponentActivity(), AppActions {
         tinyAsrEngine = null
         modelInstalled = !modelDownloadManager.delete()
         if (!modelInstalled) refreshInstalledModelSizes()
-        modelDownloadError = if (modelInstalled) "Не удалось удалить модель" else null
+        modelDownloadError = if (modelInstalled) getString(R.string.models_delete_failed) else null
         if (modelInstalled) createTinyAsrEngine()
     }
 
@@ -2106,11 +2540,11 @@ class MainActivity : ComponentActivity(), AppActions {
     private fun requestRecordingInNote(target: NoteDictationTargetSnapshot) {
         if (!target.isValid() || selectedId != target.noteId ||
             !NoteDictationInsertion.targetMatches(notes.firstOrNull { it.id == target.noteId }, target)) {
-            announceDictationIssue("Заметка изменилась перед началом диктовки. Сохраните изменения и попробуйте снова.")
+            announceDictationIssue(getString(R.string.dict_target_note_changed))
             return
         }
         if (isRecording || isFinishingRecording || pendingDictationInsertion != null) {
-            announceDictationIssue("Сначала завершите текущую диктовку.")
+            announceDictationIssue(getString(R.string.dict_already_running))
             return
         }
         recordingTarget = target
@@ -2122,17 +2556,17 @@ class MainActivity : ComponentActivity(), AppActions {
         val target = pending.target
         if (noteId != target.noteId || title != target.title ||
             NoteDictationInsertion.apply(target, pending.transcript)?.body != body) {
-            announceDictationIssue("Вставка не совпала со снимком редактора. Расшифровка доступна отдельной заметкой.")
+            announceDictationIssue(getString(R.string.insertion_mismatch))
             return false
         }
         val currentTarget = notes.firstOrNull { it.id == target.noteId }
         val temporaryNote = notes.firstOrNull { it.id == pending.temporaryNoteId }
         if (!NoteDictationInsertion.targetMatches(currentTarget, target) || temporaryNote?.text != pending.transcript) {
-            announceDictationIssue("Заметка изменилась во время диктовки. Расшифровка доступна отдельной заметкой.")
+            announceDictationIssue(getString(R.string.insertion_note_changed))
             return false
         }
         if (draftId != null && draftId != target.noteId) {
-            announceDictationIssue("Не удалось безопасно завершить вставку. Расшифровка доступна отдельной заметкой.")
+            announceDictationIssue(getString(R.string.insertion_finish_failed))
             return false
         }
 
@@ -2148,7 +2582,7 @@ class MainActivity : ComponentActivity(), AppActions {
             dictationError = null
             true
         }.getOrElse { error ->
-            announceDictationIssue("Не удалось вставить диктовку. Расшифровка сохранена отдельной заметкой: ${error.message.orEmpty()}")
+            announceDictationIssue(getString(R.string.insertion_failed, error.message.orEmpty()))
             false
         }
     }
@@ -2158,7 +2592,7 @@ class MainActivity : ComponentActivity(), AppActions {
         if (notes.any { it.id == pending.target.noteId }) return
         pendingDictationInsertion = null
         if (notes.any { it.id == pending.temporaryNoteId }) {
-            announceDictationIssue("Целевая заметка больше не существует. Расшифровка сохранена отдельной заметкой.")
+            announceDictationIssue(getString(R.string.insertion_target_missing))
         }
     }
 
@@ -2211,20 +2645,20 @@ class MainActivity : ComponentActivity(), AppActions {
             .onSuccess { recoveryReadFailed = false; recoverySnapshot = it }
             .onFailure {
                 recoveryReadFailed = true
-                storageError = "Не удалось прочитать журнал диктовки: ${it.message.orEmpty()}"
+                storageError = getString(R.string.journal_read_failed, it.message.orEmpty())
             }
     }
 
     private fun discardRecoveredDictation(snapshot: DictationRecoverySnapshot) {
         if (runCatching { dictationJournal.discard(snapshot.noteId) }.getOrDefault(false)) recoverySnapshot = null
-        else storageError = "Не удалось удалить журнал диктовки."
+        else storageError = getString(R.string.dict_journal_delete_failed)
     }
 
     private fun invalidateAiUndoSnapshot() {
         aiUndoBefore = null
         aiUndoAfter = null
         runCatching { aiUndoSnapshotStore.clear() }.onFailure {
-            showMessage("Заметка сохранена, но снимок отмены ИИ не удалось очистить.")
+            postMessage(getString(R.string.ai_undo_clear_failed_note))
         }
     }
 
@@ -2243,7 +2677,7 @@ class MainActivity : ComponentActivity(), AppActions {
             draftId = null
             true
         }.getOrElse { error ->
-            showMessage(error.message ?: "Не удалось сохранить черновик")
+            postMessage(error.message ?: getString(R.string.dict_draft_save_failed))
             false
         }
     }
@@ -2289,6 +2723,12 @@ class MainActivity : ComponentActivity(), AppActions {
                 .sortedForDisplay()
             if (draftId == id) repository.saveAndClearDraft(candidate) else repository.save(candidate)
             notes = candidate
+            runCatching {
+                speakerTranscriptStore.load(id)?.rebaseText(text)?.let { updatedTranscript ->
+                    speakerTranscriptStore.save(id, updatedTranscript)
+                    if (selectedId == id) speakerTranscript = updatedTranscript
+                }
+            }.onFailure { Log.w("SpeakerDiarization", "Could not update speaker text offsets", it) }
             if (draftId == id) draftId = null
             if (!preserveAiUndoSnapshot && aiUndoAfter?.id == id &&
                 (aiUndoAfter?.title != updated.title || aiUndoAfter?.text != updated.text)) {
@@ -2296,7 +2736,7 @@ class MainActivity : ComponentActivity(), AppActions {
             }
             true
         }.getOrElse { error ->
-            showMessage(error.message ?: "Не удалось сохранить заметку")
+            postMessage(error.message ?: getString(R.string.note_save_failed_generic))
             false
         }
     }

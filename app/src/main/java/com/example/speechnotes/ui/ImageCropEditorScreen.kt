@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,7 @@ internal fun ImageCropEditorScreen(
                     sourceBitmap, 0, 0, sourceBitmap.width, sourceBitmap.height,
                     Matrix().apply { postRotate(rotationDelta.toFloat()) }, true,
                 )
-            }.fold(CropPreview::Ready, { CropPreview.Failed(it.message ?: "Не удалось повернуть изображение") })
+            }.fold(CropPreview::Ready, { CropPreview.Failed(it.message ?: context.getString(R.string.image_rotate_failed)) })
         }
     }
     BackHandler(onBack = onCancel)
@@ -76,10 +77,10 @@ internal fun ImageCropEditorScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Кадрирование") },
+                title = { Text(stringResource(R.string.crop_title)) },
                 navigationIcon = {
                     IconButton(onClick = onCancel) {
-                        Icon(painterResource(R.drawable.ic_close_24), contentDescription = "Отменить кадрирование")
+                        Icon(painterResource(R.drawable.ic_close_24), contentDescription = stringResource(R.string.crop_cancel_cd))
                     }
                 },
                 actions = {
@@ -87,13 +88,13 @@ internal fun ImageCropEditorScreen(
                         rotationDelta = (rotationDelta + 90) % 360
                         selection = FULL_SELECTION
                     }) {
-                        Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = "Повернуть фото")
+                        Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = stringResource(R.string.image_import_rotate_cd))
                     }
                     IconButton(onClick = { rotationDelta = 0; selection = FULL_SELECTION }) {
-                        Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = "Сбросить кадрирование")
+                        Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = stringResource(R.string.crop_reset))
                     }
                     IconButton(onClick = { onAccept(selection, (baseRotation + rotationDelta) % 360) }) {
-                        Icon(painterResource(R.drawable.ic_check_24), contentDescription = "Применить кадрирование")
+                        Icon(painterResource(R.drawable.ic_check_24), contentDescription = stringResource(R.string.crop_apply))
                     }
                 },
             )
@@ -109,7 +110,7 @@ internal fun ImageCropEditorScreen(
                     val scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = .64f)
                     Image(
                         bitmap = image.bitmap.asImageBitmap(),
-                        contentDescription = "Фото для кадрирования",
+                        contentDescription = stringResource(R.string.crop_photo_cd),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                     )

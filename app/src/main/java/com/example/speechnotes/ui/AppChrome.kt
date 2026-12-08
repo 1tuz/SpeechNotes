@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -73,19 +74,19 @@ internal fun successColor(): Color =
 /** Material Symbols Rounded icon of the operation; auto_awesome stays the generic AI marker. */
 internal fun NoteTextAction.iconRes(): Int = when (this) {
     NoteTextAction.PROOFREAD -> R.drawable.ic_spellcheck_24
-    NoteTextAction.STRUCTURE -> R.drawable.ic_account_tree_24
+    NoteTextAction.STRUCTURE -> R.drawable.ic_list_tree_24
     NoteTextAction.CHECKLIST -> R.drawable.ic_checklist_24
     NoteTextAction.SHORTEN -> R.drawable.ic_short_text_24
     NoteTextAction.TITLE -> R.drawable.ic_title_24
 }
 
 /** The operation named as it runs («Создаём чек-лист…») for progress surfaces. */
-internal fun NoteTextAction.runningLabel(): String = when (this) {
-    NoteTextAction.PROOFREAD -> "Исправляем ошибки…"
-    NoteTextAction.STRUCTURE -> "Структурируем текст…"
-    NoteTextAction.CHECKLIST -> "Создаём чек-лист…"
-    NoteTextAction.SHORTEN -> "Сокращаем текст…"
-    NoteTextAction.TITLE -> "Создаём заголовок…"
+internal fun NoteTextAction.runningLabelRes(): Int = when (this) {
+    NoteTextAction.PROOFREAD -> R.string.ai_progress_fixing
+    NoteTextAction.STRUCTURE -> R.string.ai_progress_structuring
+    NoteTextAction.CHECKLIST -> R.string.ai_progress_checklist
+    NoteTextAction.SHORTEN -> R.string.ai_progress_shortening
+    NoteTextAction.TITLE -> R.string.ai_progress_titling
 }
 
 /** Recording accent: a muted coral for the live indicator, the record button and the waveform. */
@@ -120,12 +121,12 @@ internal fun formatListDate(context: Context, millis: Long): String =
 internal fun formatListTime(context: Context, millis: Long): String =
     DateFormat.getTimeFormat(context).format(Date(millis))
 
-internal fun NoteTextAction.label(): String = when (this) {
-    NoteTextAction.PROOFREAD -> "Исправить ошибки"
-    NoteTextAction.STRUCTURE -> "Структурировать текст"
-    NoteTextAction.CHECKLIST -> "Создать чек-лист"
-    NoteTextAction.SHORTEN -> "Сократить"
-    NoteTextAction.TITLE -> "Создать заголовок"
+internal fun NoteTextAction.labelRes(): Int = when (this) {
+    NoteTextAction.PROOFREAD -> R.string.ai_action_fix
+    NoteTextAction.STRUCTURE -> R.string.ai_action_structure
+    NoteTextAction.CHECKLIST -> R.string.ai_action_checklist
+    NoteTextAction.SHORTEN -> R.string.ai_action_shorten
+    NoteTextAction.TITLE -> R.string.ai_action_title
 }
 
 /** Small tonal capsule with an icon and 14 sp text: the editor's one indicator of whether the note is saved. */
@@ -140,17 +141,17 @@ internal fun SaveStatusCapsule(status: SaveStatus, modifier: Modifier = Modifier
         SaveStatus.SAVED -> {
             container = lerp(scheme.surface, success, 0.16f)
             content = success
-            label = "Сохранено"
+            label = stringResource(R.string.editor_save_state_saved)
         }
         SaveStatus.SAVING -> {
             container = scheme.secondaryContainer
             content = scheme.onSecondaryContainer
-            label = "Сохранение"
+            label = stringResource(R.string.editor_save_state_saving)
         }
         SaveStatus.ERROR -> {
             container = scheme.errorContainer
             content = scheme.onErrorContainer
-            label = "Ошибка сохранения"
+            label = stringResource(R.string.editor_save_state_error)
         }
     }
     Surface(modifier, shape = CircleShape, color = container) {
@@ -245,7 +246,7 @@ internal fun LanguageSelectionForm(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Разрешённые языки", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.recognition_languages_allowed), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             supported.forEach { code ->
                 val checked = code in selection.allowed
@@ -263,7 +264,7 @@ internal fun LanguageSelectionForm(
             }
         }
         if (!selection.single) {
-            Text("Начальный язык", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.recognition_start_language), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             SegmentedTabs(
                 options = selection.allowed,
                 selected = selection.startLanguage,
@@ -289,7 +290,7 @@ internal fun LanguagePickerSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Языки распознавания", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.dict_languages_cd), style = MaterialTheme.typography.titleLarge)
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             LanguageSelectionForm(selection, supported, onChange)
         }
@@ -324,7 +325,7 @@ internal fun RecognitionFixSheet(
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Исправить распознавание", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.dict_fix_recognition), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
                 value = source,
                 onValueChange = {
@@ -332,7 +333,7 @@ internal fun RecognitionFixSheet(
                     error = null
                 },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Распознано") },
+                label = { Text(stringResource(R.string.fix_recognized_label)) },
                 minLines = 1,
                 maxLines = 3,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -344,13 +345,13 @@ internal fun RecognitionFixSheet(
                     error = null
                 },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Правильно") },
+                label = { Text(stringResource(R.string.fix_correct_label)) },
                 minLines = 1,
                 maxLines = 3,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             CheckboxRow(
-                title = "Запомнить исправление",
+                title = stringResource(R.string.fix_remember),
                 checked = rememberFix,
                 onCheckedChange = {
                     rememberFix = it
@@ -358,13 +359,13 @@ internal fun RecognitionFixSheet(
                 },
             )
             CheckboxRow(
-                title = "Заменить все совпадения",
+                title = stringResource(R.string.fix_replace_all_matches),
                 checked = replaceAll,
                 onCheckedChange = { replaceAll = it },
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     enabled = ready,
@@ -376,7 +377,7 @@ internal fun RecognitionFixSheet(
                             if (error == null) onDismiss()
                         }
                     },
-                ) { Text("Исправить") }
+                ) { Text(stringResource(R.string.fix_action_apply)) }
             }
         }
     }

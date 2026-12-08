@@ -10,12 +10,15 @@ import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import com.example.speechnotes.speech.TranscriptParagraphs
+import com.example.speechnotes.speech.diarization.PcmAudioArchive
+import com.example.speechnotes.speech.diarization.AsrAudioTimeline
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.dictionary.RecognitionCorrector
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.languages.SpeechLanguageTracker
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Executors
@@ -42,6 +45,8 @@ class TinyAsrEngine(
     /** Applied to every finalized segment before it is journaled; see [updateCorrectionRules]. */
     correctionRules: List<DictionaryRule> = emptyList(),
 ) {
+    /** Capture PCM only for the optional local speaker feature. Read on the next start. */
+    @Volatile var archiveAudio: Boolean = false
     val initialLanguageTag: String? get() = startLanguage
 
     @Volatile private var correctionRules: List<DictionaryRule> = correctionRules.toList()
@@ -67,6 +72,14 @@ class TinyAsrEngine(
         fun onAudioLevelChanged(level: Float) {}
         /** Fired after AudioRecord has entered the recording state. */
         fun onRecordingStarted() {}
+        /** The WAV is finalized before stop callbacks save the note. */
+        fun onAudioArchiveReady(noteId: Long, file: File) {}
+        /**
+         * Raw captured PCM before recognition; called on the audio worker, never on UI. Every
+         * non-paused block arrives here, so consumers keep a continuous capture-timeline position
+         * even when the optional audio archive is disabled.
+         */
+        fun onCapturedPcm(samples: ShortArray, count: Int) {}
         fun onError(errorCode: Int, message: String) {}
     }
 
@@ -115,6 +128,7 @@ class TinyAsrEngine(
     private val languageTracker = SpeechLanguageTracker()
     private var postedLanguageStatus: SpeechLanguageStatus? = null
     private var lastParseHadCommit = false
+    private val asrAudioTimeline = AsrAudioTimeline(SAMPLE_RATE)
     private var lidAvailable = false
 
     /** Start a new streaming recognition session. Model loading happens off the UI thread. */
@@ -264,17 +278,26 @@ class TinyAsrEngine(
         var session = 0L
         var lid: TinylidClassifier? = null
         var audio: AudioRecord? = null
+        var archive: PcmAudioArchive? = null
+        var archiveNoteId: Long? = null
         try {
             if (!isCurrent(runId)) return
 
             val (recovery, journalRunId) = recoveryJournal.beginRun()
             activeSessionId = recovery.noteId
+            if (archiveAudio) {
+                archive = runCatching {
+                    PcmAudioArchive(appContext.filesDir).apply { open(recovery.noteId.toString(), journalRunId) }
+                }.onFailure { Log.w(logTag, "Could not open optional audio archive", it) }.getOrNull()
+                archiveNoteId = recovery.noteId
+            }
             activeJournalRunId = journalRunId
             finalizedEventSequence = 0L
             lastWordEndSeconds = null
             languageTracker.reset()
             postedLanguageStatus = null
             lastParseHadCommit = false
+            asrAudioTimeline.reset()
             lidAvailable = false
             post(runId) { listener.onDictationSessionReady(recovery) }
             if (!isCurrent(runId)) return
@@ -365,6 +388,16 @@ class TinyAsrEngine(
                 if (!isCurrent(runId)) break
                 if (read < 0) throw IllegalStateException("Microphone read failed ($read)")
                 if (read == 0 || paused) continue
+                // Always reported: live speaker separation may join the session mid-recording and
+                // needs every block to keep its own timeline position. The archive is optional.
+                listener.onCapturedPcm(readBuffer, read)
+                archive?.let { writer ->
+                    runCatching { writer.append(readBuffer, read) }.onFailure {
+                        Log.w(logTag, "Could not archive microphone PCM", it)
+                        runCatching { writer.cancel() }
+                        archive = null
+                    }
+                }
                 var offset = 0
                 while (offset < read) {
                     val end = minOf(offset + LEVEL_WINDOW_SAMPLES, read)
@@ -421,13 +454,27 @@ class TinyAsrEngine(
                 if (paused) {
                     // The microphone is only drained: nothing reaches the recognizer or the waveform.
                     if (!pauseSilenceFed) {
+                        if (chunkOffset > 0) {
+                            pushChunk(session, chunk.copyOf(chunkOffset), runId)
+                            chunkOffset = 0
+                        }
                         pauseSilenceFed = true
-                        repeat((PAUSE_SILENCE_MILLIS / chunkMs).toInt().coerceAtLeast(1)) { pushChunk(session, roomSilence, runId) }
+                        val count = (PAUSE_SILENCE_MILLIS / chunkMs).toInt().coerceAtLeast(1)
+                        asrAudioTimeline.syntheticPausePushed(count * roomSilence.size)
+                        repeat(count) { pushChunk(session, roomSilence, runId, synthetic = true) }
                     }
                     continue
                 }
                 pauseSilenceFed = false
                 if (read == 0) continue
+                listener.onCapturedPcm(readBuffer, read)
+                archive?.let { writer ->
+                    runCatching { writer.append(readBuffer, read) }.onFailure {
+                        Log.w(logTag, "Could not archive microphone PCM", it)
+                        runCatching { writer.cancel() }
+                        archive = null
+                    }
+                }
                 // Drive the waveform from short PCM windows, independently of native inference output.
                 var levelOffset = 0
                 while (levelOffset < read) {
@@ -462,6 +509,7 @@ class TinyAsrEngine(
                     }
                 }
             }
+            if (session != 0L && chunkOffset > 0) pushChunk(session, chunk.copyOf(chunkOffset), runId)
         } catch (error: SecurityException) {
             reportError(runId, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
                 error.message ?: "RECORD_AUDIO permission is required")
@@ -471,6 +519,11 @@ class TinyAsrEngine(
                     error.message ?: "Local tinyasr recognition failed")
             }
         } finally {
+            archive?.let { writer ->
+                runCatching { writer.finish(checkNotNull(archiveNoteId).toString()) }
+                    .onSuccess { file -> main.post { listener.onAudioArchiveReady(checkNotNull(archiveNoteId), file) } }
+                    .onFailure { Log.w(logTag, "Could not finalize optional audio archive", it) }
+            }
             if (audio != null) {
                 try {
                     if (audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) audio.stop()
@@ -505,7 +558,7 @@ class TinyAsrEngine(
         }
     }
 
-    private fun pushChunk(session: Long, pcm: ShortArray, runId: Long): Float {
+    private fun pushChunk(session: Long, pcm: ShortArray, runId: Long, synthetic: Boolean = false): Float {
         val floats = FloatArray(pcm.size)
         var energy = 0.0
         for (i in pcm.indices) {
@@ -513,6 +566,7 @@ class TinyAsrEngine(
             floats[i] = sample
             energy += sample * sample
         }
+        if (!synthetic) asrAudioTimeline.audioPushed(pcm.size)
         TinyAsrNative.nativePush(session, floats)?.let { parseEvents(it, runId) }
         if (lastParseHadCommit) reportSegmentLanguage(session, runId)
         return sqrt(energy / pcm.size).toFloat()
@@ -645,8 +699,10 @@ class TinyAsrEngine(
             val word = words.optJSONObject(index) ?: continue
             val token = word.optString("text").trim()
             if (token.isEmpty()) continue
-            val wordStart = word.optDouble("start", Double.NaN).takeIf(Double::isFinite)
-            val wordEnd = word.optDouble("end", Double.NaN).takeIf(Double::isFinite)
+            val wordStart = word.optDouble("start", Double.NaN).takeIf { it.isFinite() && it >= 0 }
+                ?.let { asrAudioTimeline.audioMillis(it) / 1_000.0 }
+            val wordEnd = word.optDouble("end", Double.NaN).takeIf { it.isFinite() && it >= 0 }
+                ?.let { asrAudioTimeline.audioMillis(it) / 1_000.0 }
             if (text.isNotEmpty()) {
                 if (TranscriptParagraphs.startsParagraph(previousEnd, wordStart)) {
                     text.append(TranscriptParagraphs.SEPARATOR)

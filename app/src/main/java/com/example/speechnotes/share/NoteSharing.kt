@@ -1,5 +1,6 @@
 package com.example.speechnotes.share
 
+import com.example.speechnotes.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,12 +15,12 @@ internal fun notePlainText(note: Note): String =
     listOf(note.title, note.text).filter(String::isNotBlank).joinToString("\n\n")
 
 /** Markdown export of one note; the title is kept as a level-one heading. */
-internal fun noteMarkdown(note: Note): String =
-    "# ${note.title.ifBlank { "Без названия" }}\n\n${note.text}\n"
+internal fun noteMarkdown(context: Context, note: Note): String =
+    "# ${note.title.ifBlank { context.getString(R.string.common_untitled) }}\n\n${note.text}\n"
 
-internal fun safeFilename(title: String): String = title
+internal fun safeFilename(context: Context, title: String): String = title
     .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
-    .trim().trim('.').take(80).ifBlank { "Заметка" }
+    .trim().trim('.').take(80).ifBlank { context.getString(R.string.share_subject_note) }
 
 /**
  * Android Sharesheet and clipboard integration. Text goes as one plain message; Markdown goes as
@@ -33,26 +34,26 @@ object NoteSharing {
         val content = notes.joinToString("\n\n———\n\n") { notePlainText(it) }
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, content)
-            .putExtra(Intent.EXTRA_SUBJECT, notes.first().title.ifBlank { "Заметка" })
-        context.startActivity(Intent.createChooser(intent, if (notes.size == 1) "Поделиться заметкой" else "Поделиться заметками"))
+            .putExtra(Intent.EXTRA_SUBJECT, notes.first().title.ifBlank { context.getString(R.string.share_subject_note) })
+        context.startActivity(Intent.createChooser(intent, if (notes.size == 1) context.getString(R.string.share_title_one) else context.getString(R.string.share_title_many)))
     }
 
     /** Copies the plain text and returns it, so the caller can describe what was copied. */
     fun copy(context: Context, notes: List<Note>) {
         if (notes.isEmpty()) return
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("Заметка", notes.joinToString("\n\n———\n\n") { notePlainText(it) }))
+        clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.share_subject_note), notes.joinToString("\n\n———\n\n") { notePlainText(it) }))
     }
 
     fun shareMarkdown(context: Context, notes: List<Note>) {
         if (notes.isEmpty()) return
         val directory = File(context.cacheDir, "shared/${System.currentTimeMillis()}")
-        check(directory.exists() || directory.mkdirs()) { "Не удалось подготовить файлы для отправки" }
+        check(directory.exists() || directory.mkdirs()) { context.getString(R.string.share_files_failed) }
         val authority = "${context.packageName}.fileprovider"
         val uris = ArrayList<Uri>(notes.size)
         notes.forEachIndexed { index, note ->
-            val file = File(directory, exportFileName(notes, index, note))
-            file.writeText(noteMarkdown(note))
+            val file = File(directory, exportFileName(context, notes, index, note))
+            file.writeText(noteMarkdown(context, note))
             uris += FileProvider.getUriForFile(context, authority, file)
         }
         // The previous shares keep their files only until the next one needs the space.
@@ -62,15 +63,15 @@ object NoteSharing {
         context.startActivity(
             Intent.createChooser(
                 send.setType(MARKDOWN_MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                if (uris.size == 1) "Отправить Markdown" else "Отправить Markdown-файлы",
+                if (uris.size == 1) context.getString(R.string.share_send_markdown) else context.getString(R.string.share_send_markdown_files),
             ),
         )
     }
 
     /** Distinguishes same-named notes without extensions or counters on the single-note case. */
-    private fun exportFileName(notes: List<Note>, index: Int, note: Note): String {
-        val base = safeFilename(note.title)
-        val duplicates = notes.count { safeFilename(it.title) == base } > 1
+    private fun exportFileName(context: Context, notes: List<Note>, index: Int, note: Note): String {
+        val base = safeFilename(context, note.title)
+        val duplicates = notes.count { safeFilename(context, it.title) == base } > 1
         return if (duplicates) "$base (${index + 1}).md" else "$base.md"
     }
 
@@ -78,8 +79,8 @@ object NoteSharing {
     fun exportTo(context: Context, targets: List<Uri>, notes: List<Note>) {
         targets.zip(notes).forEach { (uri, note) ->
             context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
-                writer.write(noteMarkdown(note))
-            } ?: error("Не удалось открыть выбранный файл")
+                writer.write(noteMarkdown(context, note))
+            } ?: error(context.getString(R.string.share_open_failed))
         }
     }
 }

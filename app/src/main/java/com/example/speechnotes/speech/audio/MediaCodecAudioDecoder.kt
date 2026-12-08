@@ -1,5 +1,6 @@
 package com.example.speechnotes.speech.audio
 
+import com.example.speechnotes.R
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -17,20 +18,20 @@ class MediaCodecAudioDecoder(private val context: Context) {
             extractor.setDataSource(context, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: error("В файле не найдена аудиодорожка")
+            } ?: error(context.getString(R.string.decoder_no_track))
             extractor.selectTrack(track)
             val inputFormat = extractor.getTrackFormat(track)
-            val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Неизвестный формат аудио")
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: error(context.getString(R.string.decoder_unknown_format))
             val sourceRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val sourceChannels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             val durationMs = inputFormat.takeIf { it.containsKey(MediaFormat.KEY_DURATION) }
                 ?.getLong(MediaFormat.KEY_DURATION)?.div(1_000L)
-            require(sourceRate > 0 && sourceChannels > 0) { "Некорректные параметры аудио" }
+            require(sourceRate > 0 && sourceChannels > 0) { context.getString(R.string.decoder_invalid_params) }
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(inputFormat, null, null, 0)
             codec.start()
 
-            val resampler = StreamingResampler(sourceRate, TARGET_RATE, onPcm)
+            val resampler = StreamingResampler(context.getString(R.string.decoder_bad_pcm), sourceRate, TARGET_RATE, onPcm)
             val info = MediaCodec.BufferInfo()
             var inputEnded = false
             var outputEnded = false
@@ -39,7 +40,7 @@ class MediaCodecAudioDecoder(private val context: Context) {
                 if (!inputEnded) {
                     val inputIndex = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inputIndex >= 0) {
-                        val buffer = codec.getInputBuffer(inputIndex) ?: error("Не удалось получить буфер декодера")
+                        val buffer = codec.getInputBuffer(inputIndex) ?: error(context.getString(R.string.decoder_buffer_failed))
                         val size = extractor.readSampleData(buffer, 0)
                         if (size < 0) {
                             codec.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -86,6 +87,7 @@ class MediaCodecAudioDecoder(private val context: Context) {
     }
 
     internal class StreamingResampler(
+        private val invalidFormatMessage: String,
         private val initialRate: Int,
         private val targetRate: Int,
         private val onPcm: (FloatArray) -> Unit,
@@ -99,7 +101,7 @@ class MediaCodecAudioDecoder(private val context: Context) {
         private val pending = ArrayList<Float>(OUTPUT_BATCH)
 
         fun updateFormat(rate: Int, channels: Int, encoding: Int) {
-            require(rate > 0 && channels > 0) { "Декодер вернул некорректные параметры PCM" }
+            require(rate > 0 && channels > 0) { invalidFormatMessage }
             this.rate = rate
             this.channels = channels
             this.encoding = encoding

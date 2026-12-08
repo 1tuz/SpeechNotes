@@ -45,8 +45,8 @@ android {
         applicationId = "com.example.speechnotes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.1"
     }
     buildFeatures { compose = true; buildConfig = true }
     defaultConfig {
@@ -92,5 +92,9 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     // Local QR decoding on the imported image; pure Java, no transitive dependencies.
     implementation("com.google.zxing:core:3.5.3")
+    // 1.28+ генерируют SME-код (rdsvl) и падают с SIGILL на CPU без SME (эмулятор и
+    // большинство устройств) — нативный краш в OrtSession.createSession от 2026-12-07;
+    // 1.22.0 — последняя проверенная сборка без rdsvl.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     testImplementation("junit:junit:4.13.2")
 }

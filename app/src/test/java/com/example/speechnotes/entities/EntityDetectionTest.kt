@@ -107,7 +107,7 @@ class EntityDetectionTest {
         val text = "не забыть: завтра в 9:30 созвон"
         val event = detect(text).first { it.kind == EntityKind.EVENT }
         assertEquals(epochOf(2026, 12, 8, 9, 30), event.epochMillis)
-        assertEquals("Видеовстреча", EntityChipPlanner.chips(text, detect(text), now.toInstant().toEpochMilli(), zone).first().headline)
+        assertEquals(com.example.speechnotes.R.string.entity_chip_conference, EntityChipPlanner.chips(text, detect(text), now.toInstant().toEpochMilli(), zone).first().headlineRes)
     }
 
     @Test
@@ -225,7 +225,7 @@ class EntityDetectionTest {
     fun `conference link joins the event chip`() {
         val text = "Встреча завтра в 15:00, подключаемся https://meet.google.com/abc-defg-hij"
         val chips = EntityChipPlanner.chips(text, detect(text), now.toInstant().toEpochMilli(), zone)
-        assertEquals("Видеовстреча", chips.first().headline)
+        assertEquals(com.example.speechnotes.R.string.entity_chip_conference, chips.first().headlineRes)
         assertNull(chips.firstOrNull { it.kind == EntityKind.CONFERENCE_LINK })
         assertNotNull(chips.first().conferenceEntity)
     }

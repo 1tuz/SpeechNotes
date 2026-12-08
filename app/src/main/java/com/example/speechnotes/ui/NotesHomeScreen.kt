@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -125,10 +126,11 @@ internal fun NotesHomeScreen(
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val settingsDescription = stringResource(R.string.home_settings_cd)
                     Text("SpeechNotes", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     IconButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.semantics { contentDescription = "Настройки" },
+                        modifier = Modifier.semantics { contentDescription = settingsDescription },
                     ) {
                         Icon(painterResource(R.drawable.ic_settings_24), contentDescription = null)
                     }
@@ -143,7 +145,7 @@ internal fun NotesHomeScreen(
                         onSearchNotes(query, semanticSearch)
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(searchFocus),
-                    placeholder = { Text("Поиск заметок") },
+                    placeholder = { Text(stringResource(R.string.home_search_hint)) },
                     leadingIcon = {
                         Icon(
                             painterResource(R.drawable.ic_search_24),
@@ -153,7 +155,7 @@ internal fun NotesHomeScreen(
                     },
                     trailingIcon = if (searchQuery.isNotEmpty()) ({
                         IconButton(onClick = { searchQuery = ""; onSearchNotes("", false) }) {
-                            Icon(painterResource(R.drawable.ic_close_24), contentDescription = "Очистить поиск")
+                            Icon(painterResource(R.drawable.ic_close_24), contentDescription = stringResource(R.string.home_search_clear))
                         }
                     }) else null,
                     colors = TextFieldDefaults.colors(
@@ -178,7 +180,7 @@ internal fun NotesHomeScreen(
                                 semanticSearch = true
                                 onSearchNotes(searchQuery, true)
                             },
-                            label = { Text("По смыслу") },
+                            label = { Text(stringResource(R.string.home_search_semantic)) },
                             leadingIcon = if (semanticSearch) ({
                                 Icon(painterResource(R.drawable.ic_check_24), contentDescription = null, modifier = Modifier.size(18.dp))
                             }) else null,
@@ -189,7 +191,7 @@ internal fun NotesHomeScreen(
                                 semanticSearch = false
                                 onSearchNotes(searchQuery, false)
                             },
-                            label = { Text("Точное совпадение") },
+                            label = { Text(stringResource(R.string.home_search_exact)) },
                             leadingIcon = if (!semanticSearch) ({
                                 Icon(painterResource(R.drawable.ic_check_24), contentDescription = null, modifier = Modifier.size(18.dp))
                             }) else null,
@@ -207,20 +209,20 @@ internal fun NotesHomeScreen(
                         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (allModelsMissing) "Диктовка и локальный ИИ выключены" else "Пока выключено: ${missingModels.joinToString(", ")}",
+                                    if (allModelsMissing) stringResource(R.string.home_models_disabled_title) else stringResource(R.string.home_models_disabled_many, missingModels.joinToString(", ")),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
                                     when {
-                                        allModelsMissing -> "Они включатся, когда модели будут загружены на устройство."
-                                        missingModels.size == 1 -> "Функция включится, когда модель будет загружена на устройство."
-                                        else -> "Функции включатся, когда модели будут загружены на устройство."
+                                        allModelsMissing -> stringResource(R.string.home_models_hint_many)
+                                        missingModels.size == 1 -> stringResource(R.string.home_models_hint_one)
+                                        else -> stringResource(R.string.home_models_hint_few)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = onOpenModels, enabled = !modelsBusy) { Text(if (modelsBusy) "Идёт загрузка…" else "Загрузить") }
+                            TextButton(onClick = onOpenModels, enabled = !modelsBusy) { Text(if (modelsBusy) stringResource(R.string.home_models_downloading) else stringResource(R.string.common_download)) }
                         }
                     }
                 }
@@ -234,7 +236,7 @@ internal fun NotesHomeScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(top = 20.dp, bottom = 140.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 140.dp),
                 ) {
                     items(visibleNotes, key = { it.id }) { note ->
                         NoteRow(

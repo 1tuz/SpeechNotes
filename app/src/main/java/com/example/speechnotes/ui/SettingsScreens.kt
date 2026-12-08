@@ -58,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,8 @@ internal fun SettingsHomeScreen(
     palette: SpeechNotesPalette,
     creationBehavior: CreationBehavior,
     onCreationBehaviorChange: (CreationBehavior) -> Unit,
+    appLanguage: com.example.speechnotes.AppLanguage,
+    onAppLanguageChange: (com.example.speechnotes.AppLanguage) -> Unit,
     recognition: LanguageSelection,
     dictionaryCount: Int,
     /** Already formatted, e.g. "2 из 3 установлены · 690 MB". */
@@ -88,7 +92,7 @@ internal fun SettingsHomeScreen(
     onPinNote: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(title = "Настройки", onBack = onBack)
+        SettingsTopBar(title = stringResource(R.string.settings_title), onBack = onBack)
         Column(
             Modifier
                 .fillMaxSize()
@@ -96,19 +100,19 @@ internal fun SettingsHomeScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            SettingsSection("Оформление") {
+            SettingsSection(stringResource(R.string.settings_section_appearance)) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     ThemeModeControls(themeMode, onThemeModeChange)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     SettingsRow(
-                        headline = "Динамичные цвета",
-                        supporting = "Цвета системы Android",
+                        headline = stringResource(R.string.settings_dynamic_colors),
+                        supporting = stringResource(R.string.settings_dynamic_colors_sub),
                         trailing = { Switch(checked = dynamicColorEnabled, onCheckedChange = onDynamicColorChange) },
                     )
                 }
                 SettingsRow(
-                    headline = "Палитра",
+                    headline = stringResource(R.string.settings_palette),
                     leading = R.drawable.ic_palette_24,
                     onClick = { onOpen(SettingsPage.Palettes) },
                     trailing = {
@@ -120,7 +124,31 @@ internal fun SettingsHomeScreen(
                     },
                 )
             }
-            SettingsSection("Создание заметок") {
+            SettingsSection(stringResource(R.string.settings_section_language)) {
+                var languageDialogOpen by rememberSaveable { mutableStateOf(false) }
+                SettingsRow(
+                    headline = stringResource(R.string.settings_language),
+                    supporting = appLanguage.settingLabel(),
+                    leading = R.drawable.ic_language_24,
+                    onClick = { languageDialogOpen = true },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(appLanguage.settingLabel(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Chevron()
+                        }
+                    },
+                )
+                if (languageDialogOpen) AppLanguageDialog(
+                    current = appLanguage,
+                    onSelect = {
+                        languageDialogOpen = false
+                        onAppLanguageChange(it)
+                    },
+                    onDismiss = { languageDialogOpen = false },
+                )
+            }
+            SettingsSection(stringResource(R.string.settings_section_creation)) {
                 CreationBehavior.entries.forEach { behavior ->
                     ListItem(
                         headlineContent = { Text(behavior.label()) },
@@ -130,43 +158,43 @@ internal fun SettingsHomeScreen(
                     )
                 }
             }
-            SettingsSection("Распознавание речи") {
+            SettingsSection(stringResource(R.string.settings_recognition_row)) {
                 SettingsRow(
                     headline = RecognitionLanguages.label(recognition.allowed),
-                    supporting = "Начальный язык: ${RecognitionLanguages.displayName(recognition.startLanguage)}",
+                    supporting = stringResource(R.string.settings_recognition_start_language, RecognitionLanguages.displayName(recognition.startLanguage)),
                     leading = R.drawable.ic_language_24,
                     onClick = { onOpen(SettingsPage.Recognition) },
                     trailing = { Chevron() },
                 )
             }
-            SettingsSection("Словарь") {
+            SettingsSection(stringResource(R.string.settings_dictionary_row)) {
                 SettingsRow(
-                    headline = "Исправления распознавания",
-                    supporting = "Правил: $dictionaryCount",
+                    headline = stringResource(R.string.settings_dictionary_sub),
+                    supporting = stringResource(R.string.settings_dictionary_rules_count, dictionaryCount),
                     leading = R.drawable.ic_menu_book_24,
                     onClick = { onOpen(SettingsPage.Dictionary) },
                     trailing = { Chevron() },
                 )
             }
-            SettingsSection("Локальные модели") {
+            SettingsSection(stringResource(R.string.settings_section_models)) {
                 SettingsRow(
-                    headline = "Модели",
+                    headline = stringResource(R.string.settings_models_row),
                     supporting = modelSummary.takeIf(String::isNotBlank),
                     leading = R.drawable.ic_memory_24,
                     onClick = { onOpen(SettingsPage.Models) },
                     trailing = { Chevron() },
                 )
             }
-            SettingsSection("Быстрые действия") {
+            SettingsSection(stringResource(R.string.settings_section_shortcuts)) {
                 SettingsRow(
-                    headline = "Закрепить ярлык диктовки",
-                    supporting = "Начать диктовку из меню значка приложения",
+                    headline = stringResource(R.string.settings_shortcut_pin_dictation),
+                    supporting = stringResource(R.string.settings_shortcut_pin_dictation_sub),
                     leading = R.drawable.ic_shortcut_dictation,
                     onClick = onPinDictation,
                 )
                 SettingsRow(
-                    headline = "Закрепить ярлык новой заметки",
-                    supporting = "Создать заметку из меню значка приложения",
+                    headline = stringResource(R.string.settings_shortcut_pin_note),
+                    supporting = stringResource(R.string.settings_shortcut_pin_note_sub),
                     leading = R.drawable.ic_edit_note_24,
                     onClick = onPinNote,
                 )
@@ -180,7 +208,7 @@ internal fun SettingsHomeScreen(
 internal fun PaletteSelectionScreen(selected: SpeechNotesPalette, onSelect: (SpeechNotesPalette) -> Unit, onBack: () -> Unit) {
     // The grid scrolls itself; a scrollable Column around a lazy grid would measure it with infinite height.
     Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(title = "Палитра", onBack = onBack)
+        SettingsTopBar(title = stringResource(R.string.settings_palette), onBack = onBack)
         PaletteGrid(selected = selected, onSelect = onSelect, modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp))
     }
 }
@@ -191,10 +219,17 @@ internal fun RecognitionSettingsScreen(
     selection: LanguageSelection,
     supported: List<String>,
     onChange: (LanguageSelection) -> Unit,
+    diarizationInstalled: Boolean,
+    diarizationDownloadProgress: Int?,
+    diarizationError: String?,
+    diarizationExpectedSize: String,
+    onDownloadDiarization: () -> Unit,
+    onCancelDiarizationDownload: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var confirmDiarizationDownload by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(title = "Распознавание речи", onBack = onBack)
+        SettingsTopBar(title = stringResource(R.string.settings_recognition_row), onBack = onBack)
         Column(
             Modifier
                 .fillMaxSize()
@@ -204,12 +239,77 @@ internal fun RecognitionSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             LanguageSelectionForm(selection, supported, onChange)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The model is managed here; each dictation session turns separation on or off
+                // with its own toggle on the recording screen.
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.diarization_title)) },
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                if (diarizationInstalled) R.string.diarization_installed_hint
+                                else R.string.diarization_subtitle,
+                            ),
+                        )
+                    },
+                    leadingContent = { Icon(painterResource(R.drawable.ic_group_24), contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        if (!diarizationInstalled && diarizationDownloadProgress == null) confirmDiarizationDownload = true
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (diarizationDownloadProgress != null) {
+                    LinearProgressIndicator(
+                        progress = { (diarizationDownloadProgress.coerceIn(0, 100)) / 100f },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            stringResource(R.string.diarization_downloading, diarizationDownloadProgress),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onCancelDiarizationDownload) { Text(stringResource(R.string.common_cancel)) }
+                    }
+                }
+                diarizationError?.let { error ->
+                    Text(
+                        error,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onDownloadDiarization) {
+                        Text(stringResource(R.string.diarization_error_retry))
+                    }
+                }
+            }
             Text(
-                "Распознаватель работает только с разрешёнными языками. Изменение применяется к следующей записи.",
+                stringResource(R.string.lang_picker_note),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    if (confirmDiarizationDownload) {
+        AlertDialog(
+            onDismissRequest = { confirmDiarizationDownload = false },
+            title = { Text(stringResource(R.string.diarization_download_dialog_title)) },
+            text = { Text(stringResource(R.string.diarization_download_dialog_text, diarizationExpectedSize)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDiarizationDownload = false
+                    onDownloadDiarization()
+                }) { Text(stringResource(R.string.common_download)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiarizationDownload = false }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
     }
 }
 
@@ -234,21 +334,21 @@ internal fun DictionaryScreen(
     Scaffold(
         topBar = {
             SettingsTopBar(
-                title = "Словарь",
+                title = stringResource(R.string.dict_screen_title),
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = onImport) {
-                        Icon(painterResource(R.drawable.ic_folder_open_24), contentDescription = "Импорт словаря")
+                        Icon(painterResource(R.drawable.ic_folder_open_24), contentDescription = stringResource(R.string.dict_import))
                     }
                     IconButton(onClick = onExport) {
-                        Icon(painterResource(R.drawable.ic_save_alt_24), contentDescription = "Экспорт словаря")
+                        Icon(painterResource(R.drawable.ic_save_alt_24), contentDescription = stringResource(R.string.dict_export))
                     }
                 },
             )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { adding = true }) {
-                Icon(painterResource(R.drawable.ic_edit_note_24), contentDescription = "Добавить правило")
+                Icon(painterResource(R.drawable.ic_edit_note_24), contentDescription = stringResource(R.string.dict_add_rule))
             }
         },
         // AppRoot already pads safe drawing insets; the FAB sits above the list's bottom content padding.
@@ -259,7 +359,7 @@ internal fun DictionaryScreen(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Поиск по словарю") },
+                placeholder = { Text(stringResource(R.string.dict_search_hint)) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search_24), contentDescription = null) },
                 singleLine = true,
             )
@@ -270,7 +370,7 @@ internal fun DictionaryScreen(
                 if (filtered.isEmpty()) {
                     item {
                         Text(
-                            if (rules.isEmpty()) "В словаре пока нет правил" else "Ничего не найдено",
+                            if (rules.isEmpty()) stringResource(R.string.dict_empty) else stringResource(R.string.home_search_empty_title),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -320,7 +420,7 @@ internal fun ModelManagementScreen(cards: List<ModelCardUi>, onBack: () -> Unit)
     val busy = cards.any { it.progress != null || it.checking }
     val occupiedBytes = cards.sumOf { it.installedSizeBytes ?: 0L }
     Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(title = "Локальные модели", onBack = onBack)
+        SettingsTopBar(title = stringResource(R.string.models_title), onBack = onBack)
         Column(
             Modifier
                 .fillMaxSize()
@@ -346,7 +446,7 @@ private fun ModelStorageSummary(cards: List<ModelCardUi>, occupiedBytes: Long) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Занято на устройстве · ${formatModelBytes(occupiedBytes)}",
+                stringResource(R.string.models_occupied, formatModelBytes(occupiedBytes)),
                 style = MaterialTheme.typography.titleSmall,
             )
             Row(
@@ -397,7 +497,7 @@ private fun SettingsTopBar(
         title = { Text(title) },
         navigationIcon = {
             IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
+                Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = stringResource(R.string.common_back))
             }
         },
         actions = actions,
@@ -464,8 +564,18 @@ private fun DictionaryRuleDialog(
     var replacement by remember(editing) { mutableStateOf(editing?.replacement.orEmpty()) }
     var dialogError by remember(editing) { mutableStateOf<String?>(null) }
 
+    val dialogContext = LocalContext.current
     fun submit() {
-        val localError = RecognitionCorrector.validate(source, replacement, rules, editing?.id)
+        val localError = RecognitionCorrector.validate(source, replacement, rules, editing?.id)?.let { reason ->
+            dialogContext.getString(
+                when (reason) {
+                    RecognitionCorrector.RejectReason.EMPTY_SOURCE -> R.string.corrector_empty_source
+                    RecognitionCorrector.RejectReason.EMPTY_REPLACEMENT -> R.string.corrector_empty_replacement
+                    RecognitionCorrector.RejectReason.ALREADY_CORRECT -> R.string.corrector_already_correct
+                    RecognitionCorrector.RejectReason.DUPLICATE -> R.string.corrector_duplicate
+                },
+            )
+        }
         if (localError != null) {
             dialogError = localError
             return
@@ -476,7 +586,7 @@ private fun DictionaryRuleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (editing == null) "Добавить правило" else "Изменить правило") },
+        title = { Text(if (editing == null) stringResource(R.string.dict_add_rule) else stringResource(R.string.dict_rule_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -486,7 +596,7 @@ private fun DictionaryRuleDialog(
                         dialogError = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Распознано") },
+                    label = { Text(stringResource(R.string.fix_recognized_label)) },
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -496,7 +606,7 @@ private fun DictionaryRuleDialog(
                         dialogError = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Правильно") },
+                    label = { Text(stringResource(R.string.fix_correct_label)) },
                     singleLine = true,
                 )
                 dialogError?.let {
@@ -504,15 +614,15 @@ private fun DictionaryRuleDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { submit() }) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = { submit() }) { Text(stringResource(R.string.common_save)) } },
         dismissButton = {
             Row {
                 if (editing != null) {
                     TextButton(onClick = { onRemove(editing.id); onDismiss() }) {
-                        Text("Удалить", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
             }
         },
     )
@@ -553,11 +663,11 @@ private fun ModelCard(card: ModelCardUi, busy: Boolean) {
                 Box {
                     var menuOpen by remember { mutableStateOf(false) }
                     IconButton(onClick = { menuOpen = true }, enabled = !busy) {
-                        Icon(painterResource(R.drawable.ic_more_vert_24), contentDescription = "Меню модели")
+                        Icon(painterResource(R.drawable.ic_more_vert_24), contentDescription = stringResource(R.string.models_menu_cd))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) },
                             onClick = { menuOpen = false; confirmDelete = true },
                             leadingIcon = {
                                 Icon(painterResource(R.drawable.ic_delete_24), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
@@ -572,7 +682,7 @@ private fun ModelCard(card: ModelCardUi, busy: Boolean) {
                     enabled = !busy,
                     modifier = Modifier.heightIn(min = 44.dp),
                 ) {
-                    Text("Скачать")
+                    Text(stringResource(R.string.common_download))
                 }
             }
         }
@@ -581,7 +691,7 @@ private fun ModelCard(card: ModelCardUi, busy: Boolean) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить «${card.title}»?") },
+            title = { Text(stringResource(R.string.models_delete_dialog_title, card.title)) },
             text = {
                 if (card.effectWhenRemoved.isNotBlank()) {
                     Text(card.effectWhenRemoved, style = MaterialTheme.typography.bodyMedium)
@@ -589,10 +699,10 @@ private fun ModelCard(card: ModelCardUi, busy: Boolean) {
             },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; card.onDelete() }) {
-                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }
@@ -609,14 +719,14 @@ private fun ModelCardStatus(card: ModelCardUi) {
                 tint = modelSuccessColor(),
             )
             Text(
-                listOfNotNull("Установлено", card.installedSizeBytes?.let(::formatModelBytes)).joinToString(" · "),
+                listOfNotNull(stringResource(R.string.models_status_installed), card.installedSizeBytes?.let(::formatModelBytes)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         card.progress != null -> {
             Text(
-                "Скачивание… ${card.progress} %",
+                stringResource(R.string.models_status_downloading, card.progress),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -624,9 +734,9 @@ private fun ModelCardStatus(card: ModelCardUi) {
         }
         card.checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text("Проверка файла…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.models_status_checking), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        card.queued -> Text("В очереди", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        card.queued -> Text(stringResource(R.string.models_status_queued), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         card.error != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(
                 painterResource(R.drawable.ic_error_outline_24),
@@ -637,9 +747,47 @@ private fun ModelCardStatus(card: ModelCardUi) {
             Text(card.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         else -> Text(
-            card.expectedSizeBytes?.let { "Не установлено · ${formatModelBytes(it)} для загрузки" } ?: "Не установлено",
+            card.expectedSizeBytes?.let { stringResource(R.string.models_status_not_installed_size, formatModelBytes(it)) } ?: stringResource(R.string.models_status_not_installed),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** Display name of the current language choice; the system option resolves at render time. */
+@Composable
+internal fun com.example.speechnotes.AppLanguage.settingLabel(): String = when (this) {
+    com.example.speechnotes.AppLanguage.System -> stringResource(R.string.settings_language_system)
+    com.example.speechnotes.AppLanguage.Russian -> "Русский"
+    com.example.speechnotes.AppLanguage.English -> "English"
+    com.example.speechnotes.AppLanguage.Ukrainian -> "Українська"
+}
+
+/** Radio list of the app UI languages; a pick applies immediately and closes the dialog. */
+@Composable
+internal fun AppLanguageDialog(
+    current: com.example.speechnotes.AppLanguage,
+    onSelect: (com.example.speechnotes.AppLanguage) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_language)) },
+        text = {
+            Column {
+                com.example.speechnotes.AppLanguage.entries.forEach { language ->
+                    ListItem(
+                        headlineContent = { Text(language.settingLabel()) },
+                        leadingContent = {
+                            RadioButton(selected = language == current, onClick = { onSelect(language) })
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { onSelect(language) },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
 }

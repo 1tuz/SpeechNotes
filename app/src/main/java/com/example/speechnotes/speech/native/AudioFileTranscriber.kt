@@ -1,5 +1,6 @@
 package com.example.speechnotes.speech.native
 
+import com.example.speechnotes.R
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -10,6 +11,7 @@ import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.dictionary.RecognitionCorrector
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.languages.SpeechLanguageTracker
+import com.example.speechnotes.speech.diarization.TimedUtterance
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -31,6 +33,7 @@ class AudioFileTranscriber(context: Context) {
         fun onLanguageStatus(status: SpeechLanguageStatus) {}
         fun onCancelled(text: String) {}
         fun onSuccess(text: String)
+        fun onSuccess(text: String, utterances: List<TimedUtterance>) { onSuccess(text) }
         fun onError(message: String)
     }
 
@@ -53,7 +56,7 @@ class AudioFileTranscriber(context: Context) {
         listener: Listener,
     ) {
         if (!running.compareAndSet(false, true)) {
-                main.post { listener.onError("Транскрибация уже выполняется") }
+                main.post { listener.onError(appContext.getString(R.string.transcriber_busy)) }
             return
         }
         cancelled = false
@@ -65,27 +68,28 @@ class AudioFileTranscriber(context: Context) {
             var session = 0L
             var lid: TinylidClassifier? = null
             val transcript = StringBuilder()
+            val timedUtterances = ArrayList<TimedUtterance>()
             var latestPartial = ""
             try {
-                check(TinyAsrEngine.isAvailable()) { "Локальная tinyasr недоступна в этой сборке" }
-                main.post { listener.onProgress("Подготовка локальной модели") }
+                check(TinyAsrEngine.isAvailable()) { appContext.getString(R.string.transcriber_no_local) }
+                main.post { listener.onProgress(appContext.getString(R.string.transcriber_preparing)) }
                 val lidFile = runCatching { models.tinylidFile() }.getOrNull()
                 if (lidFile == null) {
                     models.downloadTinylidInBackground { result ->
-                        result.onFailure { listener.onProgress("Языковая модель будет загружена позже") }
+                        result.onFailure { listener.onProgress(appContext.getString(R.string.transcriber_lid_later)) }
                     }
                 } else {
                     lid = runCatching { TinylidClassifier(lidFile) }.getOrNull()
                 }
                 val error = ByteArray(512)
                 model = TinyAsrNative.nativeCreate(models.asrFile().absolutePath, models.vadFile().absolutePath, error)
-                check(model != 0L) { error.decodeToString().trimEnd('\u0000').ifBlank { "Не удалось загрузить tinyasr" } }
+                check(model != 0L) { error.decodeToString().trimEnd('\u0000').ifBlank { appContext.getString(R.string.transcriber_load_failed) } }
                 val supported = TinyAsrNative.nativeLanguages(model).orEmpty().split(',').map(String::trim).filter(String::isNotEmpty)
                 val selected = languages.filter { it in supported }.distinct().ifEmpty { supported }
-                check(selected.isNotEmpty()) { "В модели нет поддерживаемых языков распознавания" }
+                check(selected.isNotEmpty()) { appContext.getString(R.string.transcriber_no_languages) }
                 // One allowed language locks the decoder; otherwise the line starts at detection.
                 updateLanguageStatus { languageTracker.speechStarted(selected.singleOrNull()) }
-                main.post { listener.onProgress("Декодирование и распознавание") }
+                main.post { listener.onProgress(appContext.getString(R.string.transcriber_decoding)) }
                 val bufferedPcm = mutableListOf<FloatArray>()
                 val voicedPcm = ArrayList<Float>(LID_SPEECH_SAMPLES)
                 var bufferedSamples = 0
@@ -105,13 +109,13 @@ class AudioFileTranscriber(context: Context) {
                         1,
                         true,
                     )
-                    check(session != 0L) { "Не удалось начать транскрибацию" }
+                    check(session != 0L) { appContext.getString(R.string.transcriber_start_failed) }
                     if (predicted != null) {
                         updateLanguageStatus { languageTracker.lidVerdict(predicted.tag, predicted.confidence) }
                     }
                     bufferedPcm.forEach { pending ->
                         val events = TinyAsrNative.nativePush(session, pending) ?: "[]"
-                        if (consumeEvents(events, transcript, correctionRules) { partial ->
+                        if (consumeEvents(events, transcript, timedUtterances, correctionRules) { partial ->
                             latestPartial = partial
                             val visible = listOf(
                                 transcript.toString().trim(),
@@ -130,7 +134,7 @@ class AudioFileTranscriber(context: Context) {
                 com.example.speechnotes.speech.audio.MediaCodecAudioDecoder(appContext).decode(
                     uri = uri,
                     onPcm = { pcm ->
-                        check(!cancelled) { "Транскрибация отменена" }
+                        check(!cancelled) { appContext.getString(R.string.audio_import_status_cancelled) }
                         if (session == 0L) {
                             bufferedPcm += pcm.copyOf()
                             bufferedSamples += pcm.size
@@ -156,7 +160,7 @@ class AudioFileTranscriber(context: Context) {
                             return@decode
                         }
                         val events = TinyAsrNative.nativePush(session, pcm) ?: "[]"
-                        if (consumeEvents(events, transcript, correctionRules) { partial ->
+                        if (consumeEvents(events, transcript, timedUtterances, correctionRules) { partial ->
                             latestPartial = partial
                             val visible = listOf(transcript.toString().trim(), RecognitionCorrector.apply(partial, correctionRules))
                                 .filter(String::isNotBlank).joinToString(" ")
@@ -165,10 +169,10 @@ class AudioFileTranscriber(context: Context) {
                     },
                     onProgress = { current, total -> main.post { if (!cancelled) listener.onDecodeProgress(current, total) } },
                 )
-                check(!cancelled) { "Транскрибация отменена" }
+                check(!cancelled) { appContext.getString(R.string.audio_import_status_cancelled) }
                 if (session == 0L) beginSessionAndReplay()
                 TinyAsrNative.nativeFinish(session)?.let { events ->
-                    if (consumeEvents(events, transcript, correctionRules) { partial -> latestPartial = partial }) {
+                    if (consumeEvents(events, transcript, timedUtterances, correctionRules) { partial -> latestPartial = partial }) {
                         pollSegmentLanguage(session)
                     }
                 }
@@ -177,11 +181,11 @@ class AudioFileTranscriber(context: Context) {
                 if (finalTail.isNotBlank() && !transcript.toString().trim().endsWith(finalTail)) {
                     appendText(transcript, finalTail)
                 }
-                check(transcript.isNotBlank()) { "Не удалось распознать речь в аудиофайле" }
+                check(transcript.isNotBlank()) { appContext.getString(R.string.transcriber_failed) }
                 val result = transcript.toString().trim()
-                main.post { if (!cancelled) listener.onSuccess(result) }
+                main.post { if (!cancelled) listener.onSuccess(result, timedUtterances.toList()) }
             } catch (failure: Exception) {
-                val message = failure.message ?: "Не удалось обработать аудиофайл"
+                val message = failure.message ?: appContext.getString(R.string.transcriber_processing_failed)
                 if (cancelled) {
                     val retained = listOf(transcript.toString().trim(), RecognitionCorrector.apply(latestPartial, correctionRules).trim())
                         .filter(String::isNotBlank).joinToString(" ")
@@ -211,6 +215,7 @@ class AudioFileTranscriber(context: Context) {
     private fun consumeEvents(
         json: String,
         transcript: StringBuilder,
+        timedUtterances: MutableList<TimedUtterance>,
         correctionRules: List<DictionaryRule>,
         onPartial: (String) -> Unit,
     ): Boolean {
@@ -221,13 +226,14 @@ class AudioFileTranscriber(context: Context) {
             when (event.optString("type")) {
                 "commit" -> {
                     finalized = true
-                    appendWords(transcript, event.optJSONArray("words"), correctionRules)
+                    appendWords(transcript, timedUtterances, event.optJSONArray("words"), correctionRules)
                     onPartial("")
                 }
                 "replace" -> {
                     finalized = true
                     transcript.clear()
-                    appendWords(transcript, event.optJSONArray("words"), correctionRules)
+                    timedUtterances.clear()
+                    appendWords(transcript, timedUtterances, event.optJSONArray("words"), correctionRules)
                 }
                 "partial" -> onPartial(words(event.optJSONArray("open"), event.optJSONArray("tail")))
                 "language" -> {
@@ -258,10 +264,44 @@ class AudioFileTranscriber(context: Context) {
         }
     }
 
-    private fun appendWords(transcript: StringBuilder, wordArray: JSONArray?, correctionRules: List<DictionaryRule>) {
-        val text = RecognitionCorrector.apply(words(wordArray), correctionRules)
-        if (text.isBlank()) return
-        appendText(transcript, text)
+    private fun appendWords(
+        transcript: StringBuilder,
+        timedUtterances: MutableList<TimedUtterance>,
+        wordArray: JSONArray?,
+        correctionRules: List<DictionaryRule>,
+    ) {
+        if (wordArray == null) return
+        if (correctionRules.isNotEmpty()) {
+            val corrected = RecognitionCorrector.apply(words(wordArray), correctionRules)
+            if (corrected.isBlank()) return
+            val start = (0 until wordArray.length()).firstNotNullOfOrNull { index ->
+                wordArray.optJSONObject(index)?.optDouble("start", Double.NaN)?.takeIf(Double::isFinite)
+            }
+            val end = (0 until wordArray.length()).reversed().firstNotNullOfOrNull { index ->
+                wordArray.optJSONObject(index)?.optDouble("end", Double.NaN)?.takeIf(Double::isFinite)
+            }
+            val offset = if (transcript.isEmpty()) 0 else transcript.length + 1
+            appendText(transcript, corrected)
+            if (start != null && end != null && end > start) {
+                timedUtterances += TimedUtterance(offset, transcript.length, (start * 1_000).toLong(), (end * 1_000).toLong())
+            }
+            return
+        }
+        var firstInEvent = true
+        for (index in 0 until wordArray.length()) {
+            val word = wordArray.optJSONObject(index) ?: continue
+            val token = word.optString("text").trim()
+            if (token.isBlank()) continue
+            if (transcript.isNotEmpty() && (firstInEvent || !word.optBoolean("join", false))) transcript.append(' ')
+            firstInEvent = false
+            val offset = transcript.length
+            transcript.append(token)
+            val start = word.optDouble("start", Double.NaN)
+            val end = word.optDouble("end", Double.NaN)
+            if (start.isFinite() && end.isFinite() && end > start) {
+                timedUtterances += TimedUtterance(offset, transcript.length, (start * 1_000).toLong(), (end * 1_000).toLong())
+            }
+        }
     }
 
     private fun appendText(transcript: StringBuilder, text: String) {

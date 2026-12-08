@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -204,7 +205,7 @@ internal fun EntityContextBar(
                     onClick = { selectedChip = chip },
                     label = {
                         Column {
-                            Text(chip.headline, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            Text(stringResource(chip.headlineRes), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             chip.detail?.let {
                                 Text(
                                     it,
@@ -257,23 +258,23 @@ internal fun EntityContextBar(
             entities = entities,
             onPick = { entity ->
                 overflowOpen = false
-                selectedChip = ContextChip(entity, chipHeadline(entity), chipDetail(entity, System.currentTimeMillis()), null)
+                selectedChip = ContextChip(entity, chipHeadlineRes(entity), chipDetail(entity, System.currentTimeMillis()), null)
             },
             onDismiss = { overflowOpen = false },
         )
     }
 }
 
-internal fun chipHeadline(entity: DetectedEntity): String = when (entity.kind) {
-    EntityKind.EVENT -> "Событие"
-    EntityKind.TASK -> "Задача"
-    EntityKind.DEADLINE -> "Срок"
-    EntityKind.DATE_TIME -> "Дата и время"
-    EntityKind.CONFERENCE_LINK -> "Видеовстреча"
-    EntityKind.URL -> "Ссылка"
-    EntityKind.PHONE -> "Телефон"
-    EntityKind.EMAIL -> "Почта"
-    EntityKind.ADDRESS -> "Адрес"
+internal fun chipHeadlineRes(entity: DetectedEntity): Int = when (entity.kind) {
+    EntityKind.EVENT -> R.string.entity_chip_event
+    EntityKind.TASK -> R.string.entity_chip_task
+    EntityKind.DEADLINE -> R.string.entity_chip_due
+    EntityKind.DATE_TIME -> R.string.entity_chip_datetime
+    EntityKind.CONFERENCE_LINK -> R.string.entity_chip_conference
+    EntityKind.URL -> R.string.entity_chip_link
+    EntityKind.PHONE -> R.string.entity_chip_phone
+    EntityKind.EMAIL -> R.string.entity_chip_email
+    EntityKind.ADDRESS -> R.string.entity_chip_address
 }
 
 internal fun chipDetail(entity: DetectedEntity, nowMillis: Long): String? = when (entity.kind) {
@@ -304,7 +305,7 @@ private fun EntityOverflowSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(
-                "Все распознанные данные",
+                stringResource(R.string.entity_all_entities),
                 modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -357,7 +358,7 @@ internal fun EntityActionSheet(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(chip.headline, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(chip.headlineRes), style = MaterialTheme.typography.titleMedium)
                     chipDetail(entity, System.currentTimeMillis())?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -366,7 +367,7 @@ internal fun EntityActionSheet(
             val begin = entity.epochMillis
             if (begin != null) {
                 ListItem(
-                    headlineContent = { Text("Добавить в календарь") },
+                    headlineContent = { Text(stringResource(R.string.entity_action_calendar)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_calendar_add_on_24), contentDescription = null) },
                     modifier = Modifier.clickable {
                         onDismiss()
@@ -381,13 +382,13 @@ internal fun EntityActionSheet(
                     },
                 )
                 ListItem(
-                    headlineContent = { Text("Напомнить") },
+                    headlineContent = { Text(stringResource(R.string.entity_action_remind)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_notifications_24), contentDescription = null) },
                     modifier = Modifier.clickable { pendingReminder = begin },
                 )
             }
             if (chip.kind == EntityKind.DATE_TIME && begin != null) ListItem(
-                headlineContent = { Text("Изменить дату и время") },
+                headlineContent = { Text(stringResource(R.string.entity_action_edit_datetime)) },
                 leadingContent = { Icon(painterResource(R.drawable.ic_schedule_24), contentDescription = null) },
                 modifier = Modifier.clickable { pendingCalendar = begin },
             )
@@ -398,7 +399,7 @@ internal fun EntityActionSheet(
             }
             openUrl?.let { url ->
                 ListItem(
-                    headlineContent = { Text(if (chip.kind == EntityKind.CONFERENCE_LINK) "Подключиться" else "Открыть ссылку") },
+                    headlineContent = { Text(stringResource(if (chip.kind == EntityKind.CONFERENCE_LINK) R.string.entity_action_join else R.string.entity_action_open_link)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_open_in_new_24), contentDescription = null) },
                     modifier = Modifier.clickable {
                         onDismiss()
@@ -408,7 +409,7 @@ internal fun EntityActionSheet(
             }
             when (chip.kind) {
                 EntityKind.PHONE -> ListItem(
-                    headlineContent = { Text("Позвонить") },
+                    headlineContent = { Text(stringResource(R.string.entity_action_call)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_call_24), contentDescription = null) },
                     modifier = Modifier.clickable {
                         onDismiss()
@@ -416,7 +417,7 @@ internal fun EntityActionSheet(
                     },
                 )
                 EntityKind.EMAIL -> ListItem(
-                    headlineContent = { Text("Написать") },
+                    headlineContent = { Text(stringResource(R.string.entity_action_email)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_mail_24), contentDescription = null) },
                     modifier = Modifier.clickable {
                         onDismiss()
@@ -424,7 +425,7 @@ internal fun EntityActionSheet(
                     },
                 )
                 EntityKind.ADDRESS -> ListItem(
-                    headlineContent = { Text("Открыть в картах") },
+                    headlineContent = { Text(stringResource(R.string.entity_action_maps)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_location_on_24), contentDescription = null) },
                     modifier = Modifier.clickable {
                         onDismiss()
@@ -439,17 +440,17 @@ internal fun EntityActionSheet(
                         value = taskTitle,
                         onValueChange = { taskTitle = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Задача") },
+                        label = { Text(stringResource(R.string.entity_chip_task)) },
                         singleLine = true,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         TextButton(onClick = { pendingCalendar = taskDue ?: System.currentTimeMillis() }) {
                             Icon(painterResource(R.drawable.ic_schedule_24), contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(taskDue?.let { "Срок: " + EntityLabels.describe(it, false, System.currentTimeMillis(), ZoneId.systemDefault()) } ?: "Указать срок")
+                            Text(taskDue?.let { stringResource(R.string.entity_task_due_prefix) + EntityLabels.describe(it, false, System.currentTimeMillis(), ZoneId.systemDefault()) } ?: stringResource(R.string.entity_task_set_due))
                         }
                         if (taskDue != null) {
-                            TextButton(onClick = { taskDue = null }) { Text("Убрать срок") }
+                            TextButton(onClick = { taskDue = null }) { Text(stringResource(R.string.entity_task_remove_due)) }
                         }
                     }
                     TextButton(
@@ -461,12 +462,12 @@ internal fun EntityActionSheet(
                     ) {
                         Icon(painterResource(R.drawable.ic_task_alt_24), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (taskDue != null) "Создать задачу со сроком" else "Создать задачу")
+                        Text(stringResource(if (taskDue != null) R.string.entity_task_create_with_due else R.string.entity_create_task))
                     }
                 }
             }
             ListItem(
-                headlineContent = { Text("Копировать") },
+                headlineContent = { Text(stringResource(R.string.common_copy)) },
                 leadingContent = { Icon(painterResource(R.drawable.ic_content_copy_24), contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onCopy),
             )
@@ -477,8 +478,8 @@ internal fun EntityActionSheet(
     pendingReminder?.let { initial ->
         DateTimeConfirm(
             initialMillis = initial,
-            title = "Напомнить",
-            confirmLabel = "Поставить",
+            title = stringResource(R.string.entity_action_remind),
+            confirmLabel = stringResource(R.string.entity_datetime_confirm),
             onConfirm = { resolved ->
                 pendingReminder = null
                 onDismiss()
@@ -490,8 +491,8 @@ internal fun EntityActionSheet(
     pendingCalendar?.let { initial ->
         DateTimeConfirm(
             initialMillis = initial,
-            title = "Дата и время",
-            confirmLabel = if (chip.kind == EntityKind.TASK || chip.kind == EntityKind.DEADLINE) "Указать срок" else "Готово",
+            title = stringResource(R.string.entity_chip_datetime),
+            confirmLabel = stringResource(if (chip.kind == EntityKind.TASK || chip.kind == EntityKind.DEADLINE) R.string.entity_task_set_due else R.string.common_done),
             onConfirm = { resolved ->
                 pendingCalendar = null
                 if (chip.kind == EntityKind.TASK || chip.kind == EntityKind.DEADLINE) {
@@ -542,9 +543,9 @@ private fun DateTimeConfirm(
                 TextButton(onClick = {
                     dateState.selectedDateMillis?.let { chosenDate = it }
                     stage = 1
-                }) { Text("Далее") }
+                }) { Text(stringResource(R.string.entity_datetime_next)) }
             },
-            dismissButton = { TextButton(onClick = onDismissRequest) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(R.string.common_cancel)) } },
         ) {
             DatePicker(state = dateState)
         }
@@ -562,7 +563,7 @@ private fun DateTimeConfirm(
                     onConfirm(resolved)
                 }) { Text(confirmLabel) }
             },
-            dismissButton = { TextButton(onClick = onDismissRequest) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

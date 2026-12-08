@@ -1,5 +1,10 @@
 package com.example.speechnotes.ui
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +24,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -31,9 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,26 +60,48 @@ internal fun RecordingScreen(
     state: DictationUiState,
     waveform: WaveformMeter,
     error: String?,
+    /** Screen-scoped host: confirmations sit over the transcript, never over the record controls. */
+    snackbarHostState: SnackbarHostState,
     onOpenLanguages: () -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    /** Opens the "Исправить распознавание" sheet for the last finalized piece. */
+    /** Opens the stringResource(R.string.dict_fix_recognition) sheet for the last finalized piece. */
     onCorrectRecognition: () -> Unit,
     /** Entity actions (calendar, reminders, links) recognized in the stabilized transcript. */
     onEntityAction: (EntitySystemAction) -> Unit,
+    /** Turns speaker separation on or off for this recording. */
+    onToggleDiarization: (Boolean) -> Unit,
+    /** One transient confirmation through the shared snackbar pipeline. */
+    onMessage: (String) -> Unit,
 ) {
     BackHandler { if (!state.isFinishing) onSave() }
+    val context = LocalContext.current
+    // Android 13+ acknowledges copies with the system overlay; older versions need our snackbar.
+    val copyTranscript: () -> Unit = {
+        val text = state.liveText
+        if (text.isNotBlank()) {
+            val clip = ClipData.newPlainText(context.getString(R.string.dict_title), text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Private speech must not surface in the system clip preview or clipboard editors.
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) onMessage(context.getString(R.string.transcript_copied_snackbar))
+        }
+    }
     // Entities are recognized from the finalized pieces only, so partials never flicker the row.
     val entities = rememberDetectedEntities(state.committedText)
     val entitySpans = rememberEntitySpans(entities)
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("Диктовка") },
+            title = { Text(stringResource(R.string.dict_title)) },
             navigationIcon = {
                 IconButton(onClick = onCancel, enabled = !state.isFinishing) {
-                    Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Отменить запись")
+                    Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = stringResource(R.string.dict_cancel_record_cd))
                 }
             },
             windowInsets = WindowInsets(0),
@@ -110,7 +139,21 @@ internal fun RecordingScreen(
                 active = !state.isPaused && !state.isFinishing,
                 height = 64.dp,
             )
-            TranscriptWindow(state, Modifier.fillMaxWidth().weight(1f), entitySpans = entitySpans)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                TranscriptWindow(
+                    state,
+                    Modifier.fillMaxSize(),
+                    entitySpans = entitySpans,
+                    speakerTranscript = state.liveSpeakerTranscript,
+                    onToggleDiarization = onToggleDiarization,
+                    onCopy = copyTranscript,
+                )
+                // Overlays the transcript's lower edge without shifting it or covering the controls.
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                )
+            }
             error?.let {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -134,7 +177,7 @@ internal fun RecordingScreen(
                 ) {
                     Icon(painterResource(R.drawable.ic_spellcheck_24), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Исправить распознавание")
+                    Text(stringResource(R.string.dict_fix_recognition))
                 }
             }
             // Contextual actions for what has already been recognized, above the recording controls.
@@ -152,7 +195,7 @@ internal fun RecordingScreen(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) {
                     RoundControlButton(
                         iconRes = R.drawable.ic_close_24,
-                        label = "Отмена",
+                        label = stringResource(R.string.common_cancel),
                         enabled = !state.isFinishing,
                         onClick = onCancel,
                     )
@@ -161,7 +204,7 @@ internal fun RecordingScreen(
                     RecordButton(state, onSave)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (state.isFinishing) "Сохранение…" else "Сохранить",
+                        if (state.isFinishing) stringResource(R.string.dict_status_saving) else stringResource(R.string.common_save),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -169,7 +212,7 @@ internal fun RecordingScreen(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) {
                     RoundControlButton(
                         iconRes = if (state.isPaused) R.drawable.ic_play_24 else R.drawable.ic_pause_24,
-                        label = if (state.isPaused) "Продолжить" else "Пауза",
+                        label = if (state.isPaused) stringResource(R.string.common_continue) else stringResource(R.string.dict_button_pause),
                         enabled = !state.isFinishing,
                         onClick = if (state.isPaused) onResume else onPause,
                     )

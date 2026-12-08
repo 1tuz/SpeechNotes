@@ -40,12 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 import com.example.speechnotes.entities.EntitySystemAction
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AudioFileTranscriber
+import com.example.speechnotes.speech.diarization.SpeakerBlock
+import com.example.speechnotes.speech.diarization.SpeakerTranscript
+import com.example.speechnotes.speech.diarization.TimedUtterance
 import androidx.compose.foundation.background
 
 /** Reusable full-screen audio import flow, visually aligned with image import. */
@@ -56,7 +60,7 @@ fun AudioFileImportScreen(
     startLanguage: String?,
     correctionRules: List<DictionaryRule> = emptyList(),
     incomingUri: Uri? = null,
-    onTranscript: (String) -> Unit,
+    onTranscript: (String, Uri, List<TimedUtterance>) -> Unit,
     onClose: () -> Unit,
     onEntityAction: (EntitySystemAction) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -65,15 +69,19 @@ fun AudioFileImportScreen(
     val transcriber = remember(context) { AudioFileTranscriber(context) }
     var fileName by remember { mutableStateOf<String?>(null) }
     var fileMeta by remember { mutableStateOf<String?>(null) } // duration and size of the source file
-    var status by remember { mutableStateOf("Подготовка файла…") }
+    var status by remember { mutableStateOf(context.getString(R.string.audio_import_preparing)) }
     var languageStatus by remember { mutableStateOf<SpeechLanguageStatus?>(null) }
     var transcript by remember { mutableStateOf("") }
+    var sourceUri by remember { mutableStateOf<Uri?>(null) }
+    var timedUtterances by remember { mutableStateOf<List<TimedUtterance>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var decodeProgress by remember { mutableStateOf<Pair<Long, Long?>>(0L to null) }
     DisposableEffect(transcriber) { onDispose { transcriber.release() } }
     BackHandler(enabled = true, onBack = onClose)
     fun importUri(uri: Uri) {
+        sourceUri = uri
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         fileName = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 val nameIdx = cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
@@ -83,7 +91,7 @@ fun AudioFileImportScreen(
                     if (!cursor.isNull(nameIdx)) cursor.getString(nameIdx) else null
                 } else null
             }
-        }.getOrNull()?.takeIf(String::isNotBlank) ?: "Аудиофайл"
+        }.getOrNull()?.takeIf(String::isNotBlank) ?: context.getString(R.string.audio_import_source_title)
         fileMeta = runCatching {
             val retriever = android.media.MediaMetadataRetriever()
             retriever.setDataSource(context, uri)
@@ -92,6 +100,7 @@ fun AudioFileImportScreen(
             listOfNotNull(durationMs?.let(::formatFileDuration), fileMeta).joinToString(" · ")
         }.getOrNull() ?: fileMeta
         transcript = ""
+        timedUtterances = emptyList()
         error = null
         busy = true
         decodeProgress = 0L to null
@@ -110,10 +119,16 @@ fun AudioFileImportScreen(
             override fun onCancelled(text: String) {
                 busy = false
                 if (text.isNotBlank()) transcript = text
-                status = "Транскрибация отменена"
+                status = context.getString(R.string.audio_import_status_cancelled)
             }
-            override fun onSuccess(text: String) { busy = false; transcript = text; status = "Готово" }
-            override fun onError(message: String) { busy = false; error = message; status = "Не удалось завершить" }
+            override fun onSuccess(text: String) { busy = false; transcript = text; status = context.getString(R.string.common_done) }
+            override fun onSuccess(text: String, utterances: List<TimedUtterance>) {
+                busy = false
+                transcript = text
+                timedUtterances = utterances
+                status = context.getString(R.string.common_done)
+            }
+            override fun onError(message: String) { busy = false; error = message; status = context.getString(R.string.audio_import_status_failed) }
             },
         )
     }
@@ -127,22 +142,22 @@ fun AudioFileImportScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Из аудиофайла") },
+                title = { Text(stringResource(R.string.creation_menu_audio)) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
+                        Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = stringResource(R.string.common_back))
                     }
                 },
             )
         },
         bottomBar = {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Button(
-                    onClick = { onTranscript(transcript.trim()) },
+                    onClick = { sourceUri?.let { onTranscript(transcript, it, timedUtterances) } },
                     enabled = !busy && transcript.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
-                    Text("Создать заметку")
+                    Text(stringResource(R.string.audio_import_create))
                 }
             }
         },
@@ -151,7 +166,7 @@ fun AudioFileImportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Compact tonal source card: file identity, live language whitelist, status and the
@@ -166,20 +181,20 @@ fun AudioFileImportScreen(
             ) {
                 Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(Modifier.weight(1f)) {
-                    Text(fileName ?: "Аудиозапись", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(fileName ?: stringResource(R.string.audio_import_chip), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     Text(
                         fileMeta?.takeIf(String::isNotBlank)?.let { meta ->
-                            "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() } + " · " + meta
-                        } ?: "Языки: " + languages.joinToString(" + ") { it.substringBefore('-').uppercase() },
+                            stringResource(R.string.audio_import_languages_prefix) + languages.joinToString(" + ") { it.substringBefore('-').uppercase() } + " · " + meta
+                        } ?: stringResource(R.string.audio_import_languages_prefix) + languages.joinToString(" + ") { it.substringBefore('-').uppercase() },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         when {
                             busy -> status + if (decodeProgress.first > 0) " · ${decodeProgress.first.formatElapsed()}" else ""
-                            error != null -> "Не удалось распознать"
+                            error != null -> stringResource(R.string.audio_import_recognize_failed)
                             transcript.isNotBlank() -> status
-                            else -> "Распознавание…"
+                            else -> stringResource(R.string.audio_import_recognizing)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -189,8 +204,9 @@ fun AudioFileImportScreen(
                         LanguageStatusLine(status = detected, modifier = Modifier.padding(top = 2.dp), centered = false)
                     }
                 }
-                IconButton(onClick = { picker.launch(arrayOf("audio/*", "video/*")) }, enabled = !busy, modifier = Modifier.size(40.dp)) {
-                    Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = "Выбрать другой файл")
+                // Default IconButton: 40 dp glyph, 48 dp touch target inside the source card.
+                IconButton(onClick = { picker.launch(arrayOf("audio/*", "video/*")) }, enabled = !busy) {
+                    Icon(painterResource(R.drawable.ic_refresh_24), contentDescription = stringResource(R.string.audio_import_choose_other))
                 }
             }
             if (busy) {
@@ -202,7 +218,7 @@ fun AudioFileImportScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = { transcriber.cancel(); status = "Отмена…" }) { Text("Отменить") }
+                    OutlinedButton(onClick = { transcriber.cancel(); status = context.getString(R.string.common_canceling) }) { Text(stringResource(R.string.common_cancel_verb)) }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -217,7 +233,20 @@ fun AudioFileImportScreen(
                 )
                 ImportTextCard(
                     value = transcript,
-                    onValueChange = { transcript = it },
+                    onValueChange = { updated ->
+                        if (timedUtterances.isNotEmpty()) {
+                            val rebased = SpeakerTranscript(
+                                transcript,
+                                timedUtterances.map { item ->
+                                    SpeakerBlock(item.startOffset, item.endOffset, item.startMs, item.endMs, null)
+                                },
+                            ).rebaseText(updated)
+                            timedUtterances = rebased.blocks.map { item ->
+                                TimedUtterance(item.startOffset, item.endOffset, item.startMs, item.endMs)
+                            }
+                        }
+                        transcript = updated
+                    },
                     entitySpans = rememberEntitySpans(entities),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )

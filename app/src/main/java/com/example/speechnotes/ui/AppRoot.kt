@@ -26,6 +26,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.example.speechnotes.R
 
 /**
  * Root of every screen. The activity owns the state and the actions; this composable only decides
@@ -38,6 +40,8 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
         val message = state.message
         LaunchedEffect(message?.id) {
             val current = message ?: return@LaunchedEffect
+            // A newer confirmation replaces the visible one instead of queuing behind it.
+            snackbarHostState.currentSnackbarData?.dismiss()
             val result = if (current.actionLabel != null) {
                 snackbarHostState.showSnackbar(message = current.text, actionLabel = current.actionLabel, duration = SnackbarDuration.Long)
             } else {
@@ -113,6 +117,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 state = dictation,
                                 waveform = state.waveform,
                                 error = state.dictationError,
+                                snackbarHostState = snackbarHostState,
                                 onOpenLanguages = actions::openLanguagePicker,
                                 onSave = actions::stopRecording,
                                 onCancel = actions::cancelRecording,
@@ -120,6 +125,8 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 onResume = actions::resumeRecording,
                                 onCorrectRecognition = actions::requestRecognitionFix,
                                 onEntityAction = actions::handleEntityAction,
+                                onToggleDiarization = actions::setSessionDiarization,
+                                onMessage = actions::showMessage,
                             )
                         }
                         key == "ai" -> state.aiReview?.let { review ->
@@ -141,6 +148,8 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 palette = state.palette,
                                 creationBehavior = state.creationBehavior,
                                 onCreationBehaviorChange = actions::setCreationBehavior,
+                                appLanguage = state.appLanguage,
+                                onAppLanguageChange = actions::setAppLanguage,
                                 recognition = state.languages,
                                 dictionaryCount = state.dictionaryRules.count { it.enabled },
                                 modelSummary = modelSummary(state.modelCards),
@@ -154,6 +163,12 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 selection = state.languages,
                                 supported = state.supportedLanguages,
                                 onChange = actions::setLanguages,
+                                diarizationInstalled = state.diarizationInstalled,
+                                diarizationDownloadProgress = state.diarizationDownloadProgress,
+                                diarizationError = state.diarizationError,
+                                diarizationExpectedSize = state.diarizationExpectedSize,
+                                onDownloadDiarization = actions::downloadDiarizationModel,
+                                onCancelDiarizationDownload = actions::cancelDiarizationDownload,
                                 onBack = { actions.openSettings(SettingsPage.Main) },
                             )
                             SettingsPage.Dictionary -> DictionaryScreen(
@@ -179,6 +194,14 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 dictationInsertion = state.dictationInsertion,
                                 canRestoreAiOriginal = state.canRestoreAiOriginal && state.aiReview == null,
                                 entityCache = state.entityCache,
+                                speakerTranscript = state.speakerTranscript?.takeIf { it.text == current.text },
+                                speakerProcessing = state.speakerProcessingNoteId == current.id,
+                                onRenameSpeaker = { speakerId, name -> actions.renameSpeaker(current.id, speakerId, name) },
+                                onAssignSpeaker = { blockIndex, speakerId -> actions.assignSpeaker(current.id, blockIndex, speakerId) },
+                                onNewSpeaker = { blockIndex -> actions.newSpeaker(current.id, blockIndex) },
+                                onMergeSpeakers = { sourceId, targetId -> actions.mergeSpeakers(current.id, sourceId, targetId) },
+                                onSplitSpeakerBlock = { blockIndex, offset -> actions.splitSpeakerBlock(current.id, blockIndex, offset) },
+                                onSeekSpeakerAudio = actions::seekSpeakerAudio,
                                 onEntityAction = actions::handleEntityAction,
                                 onEntitiesResolved = actions::persistEntities,
                                 onBack = actions::backFromEditor,
@@ -206,9 +229,9 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                             creationBehavior = state.creationBehavior,
                             dictationAvailable = state.speechModelInstalled,
                             importAvailable = true,
-                            missingModels = state.modelCards.filter { !it.installed }.map { it.title },
-                            allModelsMissing = state.modelCards.isNotEmpty() && state.modelCards.none { it.installed },
-                            modelsBusy = state.modelCards.any { it.progress != null || it.checking },
+                            missingModels = state.modelCards.filter { !it.optional && !it.installed }.map { it.title },
+                            allModelsMissing = state.modelCards.any { !it.optional } && state.modelCards.none { !it.optional && it.installed },
+                            modelsBusy = state.modelCards.any { !it.optional && (it.progress != null || it.checking) },
                             onOpenSettings = { actions.openSettings(SettingsPage.Main) },
                             onOpenModels = { actions.openSettings(SettingsPage.Models) },
                             onStartDictation = actions::startDictation,
@@ -244,7 +267,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                         supported = state.dictation.supportedLanguages,
                         onChange = actions::setLanguages,
                         onDismiss = actions::closeLanguagePicker,
-                        note = "Применится к следующей записи",
+                        note = stringResource(R.string.lang_picker_note),
                     )
                 }
                 state.recognitionFix?.takeIf { state.dictation != null }?.let { fix ->
@@ -256,13 +279,16 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                     )
                 }
 
-                SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+                // On the dictation screen the host lives inside RecordingScreen, over the transcript.
+                if (screen != "dictation") {
+                    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
 
         if (state.showModelOnboarding) ModelOnboardingDialog(
-            cards = state.modelCards,
-            allModelsInstalled = state.modelCards.isNotEmpty() && state.modelCards.all { it.installed },
+            cards = state.modelCards.filterNot { it.optional },
+            allModelsInstalled = state.modelCards.any { !it.optional } && state.modelCards.filterNot { it.optional }.all { it.installed },
             onDownloadAll = actions::downloadAllModels,
             onStart = actions::dismissModelOnboarding,
             onSkip = actions::skipModelOnboarding,
@@ -276,29 +302,31 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
         state.recoverySnapshot?.let { snapshot ->
             AlertDialog(
                 onDismissRequest = {},
-                title = { Text("Восстановить диктовку?") },
-                text = { Text("Найдены сохранённые фрагменты незавершённой записи. Их можно восстановить в заметку.") },
-                confirmButton = { TextButton(onClick = { actions.restoreRecovery(snapshot) }) { Text("Восстановить") } },
-                dismissButton = { TextButton(onClick = { actions.discardRecovery(snapshot) }) { Text("Удалить") } },
+                title = { Text(stringResource(R.string.recovery_dialog_title)) },
+                text = { Text(stringResource(R.string.recovery_dialog_text)) },
+                confirmButton = { TextButton(onClick = { actions.restoreRecovery(snapshot) }) { Text(stringResource(R.string.recovery_action_restore)) } },
+                dismissButton = { TextButton(onClick = { actions.discardRecovery(snapshot) }) { Text(stringResource(R.string.common_delete)) } },
             )
         }
         state.storageError?.let { error ->
             AlertDialog(
                 onDismissRequest = actions::dismissStorageError,
-                title = { Text("Проблема с хранилищем") },
-                text = { Text("$error\n\nИзменения временно заблокированы, чтобы сохранить исходные данные.") },
-                confirmButton = { TextButton(onClick = actions::dismissStorageError) { Text("Понятно") } },
+                title = { Text(stringResource(R.string.storage_error_title)) },
+                text = { Text(stringResource(R.string.storage_error_details, error)) },
+                confirmButton = { TextButton(onClick = actions::dismissStorageError) { Text(stringResource(R.string.common_ok)) } },
             )
         }
     }
 }
 
-/** "2 из 3 установлены · 690 MB" for the settings row; the models screen has the details. */
+/** "2 of 3 installed · 690 MB" for the settings row; the models screen has the details. */
+@Composable
 internal fun modelSummary(cards: List<ModelCardUi>): String {
     val installed = cards.count { it.installed }
     val bytes = cards.sumOf { it.installedSizeBytes ?: 0L }
     return if (cards.isEmpty()) "" else {
-        val count = if (installed == cards.size) "Все модели установлены" else "$installed из ${cards.size} установлены"
+        val count = if (installed == cards.size) stringResource(R.string.models_all_installed)
+        else stringResource(R.string.models_installed_count, installed, cards.size)
         if (bytes > 0L) "$count · ${formatModelBytes(bytes)}" else count
     }
 }

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 import com.example.speechnotes.entities.EntitySystemAction
@@ -79,8 +81,8 @@ internal fun ImageImportScreen(
     LaunchedEffect(state.uri, state.rotation, state.crop, state.cropSelection) {
         preview = PreviewImage.Loading
         preview = withContext(Dispatchers.IO) {
-            runCatching { ImageImportProcessor.load(context.contentResolver, state.uri, state.rotation, ImageCrop.Original, null) }
-                .fold(PreviewImage::Ready, { PreviewImage.Failed(it.message ?: "Не удалось открыть изображение") })
+            runCatching { ImageImportProcessor.load(context, state.uri, state.rotation, ImageCrop.Original, null) }
+                .fold(PreviewImage::Ready, { PreviewImage.Failed(it.message ?: context.getString(R.string.image_open_failed)) })
         }
     }
     BackHandler {
@@ -106,40 +108,44 @@ internal fun ImageImportScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Из изображения") },
+                title = { Text(stringResource(R.string.image_import_title)) },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
-                        Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = "Назад")
+                        Icon(painterResource(R.drawable.ic_arrow_back_24), contentDescription = stringResource(R.string.image_import_back_cd))
                     }
                 },
             )
         },
         bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Button(
                     onClick = onSave,
                     enabled = !state.recognizing && !state.improving && !state.recognizedText.isNullOrBlank(),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
-                    Text("Создать заметку")
+                    Text(stringResource(R.string.audio_import_create))
                 }
             }
         },
     ) { contentPadding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(contentPadding)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // The same compact tonal source card the audio import uses: preview, name and status.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp))
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when (val image = preview) {
                     is PreviewImage.Ready -> Image(
                         bitmap = image.bitmap.asImageBitmap(),
-                        contentDescription = "Выбранное фото",
+                        contentDescription = stringResource(R.string.image_import_selected),
                         modifier = Modifier.size(width = 92.dp, height = 112.dp),
                         contentScale = ContentScale.Crop,
                     )
@@ -149,16 +155,16 @@ internal fun ImageImportScreen(
                     PreviewImage.Loading -> Box(Modifier.size(92.dp, 112.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Фото", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.image_import_chip_photo), style = MaterialTheme.typography.titleSmall)
                     Text(
                         when {
-                            state.recognizing -> "Распознаём текст…"
-                            state.error != null -> "Не удалось распознать"
-                            state.recognizedText == null -> "Подготовка фото"
-                            state.recognizedText.isBlank() -> "Текст на изображении не найден"
-                            else -> "Распознавание завершено"
+                            state.recognizing -> stringResource(R.string.image_import_ocr_running)
+                            state.error != null -> stringResource(R.string.audio_import_recognize_failed)
+                            state.recognizedText == null -> stringResource(R.string.image_import_ocr_preparing)
+                            state.recognizedText.isBlank() -> stringResource(R.string.image_import_ocr_no_text)
+                            else -> stringResource(R.string.image_import_ocr_done)
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -169,27 +175,27 @@ internal fun ImageImportScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onRotate, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = "Повернуть фото")
+                    Icon(painterResource(R.drawable.ic_rotate_left_24), contentDescription = stringResource(R.string.image_import_rotate_cd))
                 }
                 IconButton(onClick = { cropOpen = true }, enabled = sourcePreview != null, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_crop_24), contentDescription = "Кадрировать фото")
+                    Icon(painterResource(R.drawable.ic_crop_24), contentDescription = stringResource(R.string.image_import_crop_cd))
                 }
                 IconButton(onClick = onChooseAnother, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_add_photo_alternate_24), contentDescription = "Выбрать другое фото")
+                    Icon(painterResource(R.drawable.ic_add_photo_alternate_24), contentDescription = stringResource(R.string.image_import_choose_other_photo))
                 }
             }
             if (state.recognizing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             if (!ocrAvailable) {
-                Text("Для распознавания нужен локальный OCR комплект.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = onOpenModels) { Text("Открыть модели") }
+                Text(stringResource(R.string.image_import_ocr_needed), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = onOpenModels) { Text(stringResource(R.string.image_import_open_models)) }
             } else if (state.error != null) {
                 Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = onRetryOcr, enabled = !state.recognizing) { Text("Повторить распознавание") }
+                OutlinedButton(onClick = onRetryOcr, enabled = !state.recognizing) { Text(stringResource(R.string.image_import_retry_ocr)) }
             } else if (state.recognizedText == null && !state.recognizing) {
-                Text("Подготавливаем изображение к распознаванию…", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.image_import_preparing_ocr), style = MaterialTheme.typography.bodyMedium)
             } else if (state.recognizedText.isNullOrBlank() && !state.recognizing) {
-                Text("Текст не найден. Попробуйте повернуть или кадрировать фото.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = onRetryOcr) { Text("Распознать ещё раз") }
+                Text(stringResource(R.string.image_import_no_text_hint), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = onRetryOcr) { Text(stringResource(R.string.image_import_recognize_again)) }
             }
 
             val recognized = state.recognizedText?.takeIf(String::isNotBlank)
@@ -209,18 +215,18 @@ internal fun ImageImportScreen(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
                 if (state.originalRecognizedText != null && recognized != state.originalRecognizedText) {
-                    TextButton(onClick = onRestoreOriginal) { Text("Вернуть OCR") }
+                    TextButton(onClick = onRestoreOriginal) { Text(stringResource(R.string.image_import_restore_ocr)) }
                 }
                 if (state.improving) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Text(state.improvementProgress?.let { "Улучшаем текст · ${it.completedChunks}/${it.totalChunks}" } ?: "Улучшаем текст")
-                        TextButton(onClick = onCancelImprove) { Text("Отменить") }
+                        state.improvementProgress?.let { stringResource(R.string.image_import_improving, it.completedChunks, it.totalChunks) } ?: stringResource(R.string.image_import_improving_plain)
+                        TextButton(onClick = onCancelImprove) { Text(stringResource(R.string.common_cancel_verb)) }
                     }
                 } else if (qwenAvailable) {
-                    OutlinedButton(onClick = onImprove, enabled = recognized.isNotBlank()) { Text("Улучшить текст") }
+                    OutlinedButton(onClick = onImprove, enabled = recognized.isNotBlank()) { Text(stringResource(R.string.image_import_improve)) }
                 } else {
-                    TextButton(onClick = onOpenModels) { Text("Загрузить Qwen для улучшения") }
+                    TextButton(onClick = onOpenModels) { Text(stringResource(R.string.image_import_download_qwen)) }
                 }
                 state.improvementError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             } else {
@@ -228,12 +234,12 @@ internal fun ImageImportScreen(
             }
 
             state.improvedText?.let { improved ->
-                Text("Вариант Qwen · исходный текст сохранён", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.image_import_qwen_variant), style = MaterialTheme.typography.titleSmall)
                 TextField(
                     value = improved,
                     onValueChange = onImprovedTextChange,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
-                    placeholder = { Text("Предложение") },
+                    placeholder = { Text(stringResource(R.string.image_import_suggestion)) },
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -244,8 +250,8 @@ internal fun ImageImportScreen(
                     shape = RoundedCornerShape(12.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onAcceptImprovement) { Text("Использовать вариант") }
-                    OutlinedButton(onClick = onCancelImprove) { Text("Закрыть вариант") }
+                    Button(onClick = onAcceptImprovement) { Text(stringResource(R.string.image_import_use_variant)) }
+                    OutlinedButton(onClick = onCancelImprove) { Text(stringResource(R.string.image_import_close_variant)) }
                 }
             }
         }

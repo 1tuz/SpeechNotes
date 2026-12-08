@@ -1,5 +1,6 @@
 package com.example.speechnotes
 
+import com.example.speechnotes.R
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,7 @@ class NoteRepositoryCorruptedException(message: String) : IllegalStateException(
 
 /** Small local store; a voice note never needs an account or a network database. */
 class NoteRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences("notes", Context.MODE_PRIVATE)
 
     /**
@@ -31,7 +33,7 @@ class NoteRepository(context: Context) {
             ?: return@synchronized NoteRepositoryLoadResult(
                 notes = emptyList(),
                 draft = null,
-                notesError = "Не удалось прочитать хранилище заметок. Исходные данные сохранены.",
+                notesError = appContext.getString(R.string.storage_read_failed),
             )
 
         val itemsRead = readString(values, "items", "[]")
@@ -55,14 +57,14 @@ class NoteRepository(context: Context) {
 
     fun save(notes: List<Note>) = mutateWhenReadable {
         check(preferences.edit().putString("items", notesJson(notes)).commit()) {
-            "Не удалось записать заметки на устройство"
+            appContext.getString(R.string.storage_write_failed)
         }
     }
 
     /** Atomically promotes a draft into the note list and removes its recovery copy. */
     fun saveAndClearDraft(notes: List<Note>) = mutateWhenReadable {
         check(preferences.edit().putString("items", notesJson(notes)).remove("draft").commit()) {
-            "Не удалось завершить сохранение черновика"
+            appContext.getString(R.string.storage_draft_commit_failed)
         }
     }
 
@@ -91,18 +93,18 @@ class NoteRepository(context: Context) {
         }
         mutateWhenReadable {
             check(preferences.edit().putString("draft", item.toString()).commit()) {
-                "Не удалось сохранить черновик на устройство"
+                appContext.getString(R.string.storage_draft_write_failed)
             }
         }
     }
 
     fun clearDraft() = mutateWhenReadable {
-        check(preferences.edit().remove("draft").commit()) { "Не удалось завершить сохранение черновика" }
+        check(preferences.edit().remove("draft").commit()) { appContext.getString(R.string.storage_draft_commit_failed) }
     }
 
     private fun mutateWhenReadable(mutation: () -> Unit) = synchronized(preferences) {
         val status = loadWithStatus()
-        val blockMessage = repositoryWriteBlockMessage(status.notesError, status.draftError)
+        val blockMessage = repositoryWriteBlockMessage(appContext.getString(R.string.storage_locked), status.notesError, status.draftError)
         if (blockMessage != null) throw NoteRepositoryCorruptedException(blockMessage)
         mutation()
     }
@@ -111,12 +113,12 @@ class NoteRepository(context: Context) {
         if (!values.containsKey(key)) return StringRead(default, null)
         val value = values[key]
         return if (value is String) StringRead(value, null)
-        else StringRead(null, "Не удалось прочитать поле «$key». Исходные данные сохранены.")
+        else StringRead(null, appContext.getString(R.string.storage_field_read_failed, key))
     }
 
     private fun parseNotes(raw: String): NotesRead {
         val array = runCatching { JSONArray(raw) }.getOrElse {
-            return NotesRead(emptyList(), "Не удалось прочитать список заметок. Исходные данные сохранены.")
+            return NotesRead(emptyList(), appContext.getString(R.string.storage_list_read_failed))
         }
         val notes = mutableListOf<Note>()
         var error: String? = null
@@ -132,7 +134,7 @@ class NoteRepository(context: Context) {
                 )
             }.getOrNull()
             if (note == null) {
-                error = error ?: "Не удалось прочитать одну или несколько заметок. Исходные данные сохранены."
+                error = error ?: appContext.getString(R.string.storage_notes_read_failed)
             } else {
                 notes += note
             }
@@ -146,7 +148,7 @@ class NoteRepository(context: Context) {
             Note(item.getLong("id"), item.optString("title"), item.optString("text"), item.getLong("updatedAt"))
                 .takeIf { it.title.isNotBlank() || it.text.isNotBlank() }
         }.getOrElse {
-            return DraftRead(null, "Не удалось прочитать черновик. Исходные данные сохранены.")
+            return DraftRead(null, appContext.getString(R.string.storage_draft_read_failed))
         }
         return DraftRead(draft, null)
     }
@@ -157,10 +159,10 @@ class NoteRepository(context: Context) {
 }
 
 /** Returns null only when both durable keys were read completely and are safe to rewrite. */
-internal fun repositoryWriteBlockMessage(notesError: String?, draftError: String?): String? {
+internal fun repositoryWriteBlockMessage(lockedMessage: String, notesError: String?, draftError: String?): String? {
     if (notesError == null && draftError == null) return null
     return buildList {
-        add("Сохранение заблокировано, чтобы не потерять данные.")
+        add(lockedMessage)
         notesError?.let(::add)
         draftError?.let(::add)
     }.joinToString("\n")

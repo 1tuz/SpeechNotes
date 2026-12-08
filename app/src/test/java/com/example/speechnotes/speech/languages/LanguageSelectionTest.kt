@@ -54,9 +54,9 @@ class LanguageSelectionTest {
     fun labelJoinsDisplayNamesWithPlus() {
         assertEquals("", RecognitionLanguages.label(emptyList()))
         assertEquals("Русский", RecognitionLanguages.label(listOf("ru")))
-        assertEquals("Русский + Английский", RecognitionLanguages.label(listOf("ru", "en")))
+        assertEquals("Русский + English", RecognitionLanguages.label(listOf("ru", "en")))
         assertEquals(
-            "Русский + Английский + Украинский",
+            "Русский + English + Українська",
             RecognitionLanguages.label(listOf("ru", "en", "uk")),
         )
     }
@@ -64,6 +64,6 @@ class LanguageSelectionTest {
     @Test
     fun unknownCodesDisplayAsThemselves() {
         assertEquals("de", RecognitionLanguages.displayName("de"))
-        assertEquals("Украинский", RecognitionLanguages.displayName("uk"))
+        assertEquals("Українська", RecognitionLanguages.displayName("uk"))
     }
 }

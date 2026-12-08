@@ -1,6 +1,7 @@
 package com.example.speechnotes.ui
 
 import android.content.ClipData
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
@@ -40,11 +42,13 @@ internal fun ImportTextCard(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Текст заметки",
+    /** Null resolves to the localized default at render time (defaults cannot call stringResource). */
+    title: String? = null,
     entitySpans: List<Pair<IntRange, SpanStyle>> = emptyList(),
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val resolvedTitle = title ?: stringResource(R.string.import_text_card_title)
     Column(
         modifier
             .fillMaxWidth()
@@ -55,20 +59,25 @@ internal fun ImportTextCard(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
+            Text(resolvedTitle, style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
             IconButton(
                 onClick = {
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-                        ClipData.newPlainText(title, value),
-                    )
+                    val clip = ClipData.newPlainText(resolvedTitle, value)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        // Imported transcripts are private speech or OCR output.
+                        clip.description.extras = android.os.PersistableBundle().apply {
+                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
                 },
                 enabled = value.isNotBlank(),
                 modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_content_copy_24),
-                    contentDescription = "Скопировать текст",
+                    contentDescription = stringResource(R.string.transcript_copy_cd),
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp),
                 )
@@ -80,7 +89,7 @@ internal fun ImportTextCard(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp),
             visualTransformation = if (entitySpans.isEmpty()) androidx.compose.ui.text.input.VisualTransformation.None
             else EntityHighlightTransformation(entitySpans),
-            placeholder = { Text("Распознанный текст появится здесь", color = scheme.onSurfaceVariant) },
+            placeholder = { Text(stringResource(R.string.import_text_hint), color = scheme.onSurfaceVariant) },
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,

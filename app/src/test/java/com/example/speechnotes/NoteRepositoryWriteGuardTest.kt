@@ -8,12 +8,13 @@ import org.junit.Test
 class NoteRepositoryWriteGuardTest {
     @Test
     fun writableStoreHasNoBlockMessage() {
-        assertNull(repositoryWriteBlockMessage(notesError = null, draftError = null))
+        assertNull(repositoryWriteBlockMessage("Сохранение заблокировано, чтобы не потерять данные.", notesError = null, draftError = null))
     }
 
     @Test
     fun malformedNotesBlockWritesWithoutSuppressingTheRecoveryMessage() {
         val message = repositoryWriteBlockMessage(
+            "Сохранение заблокировано, чтобы не потерять данные.",
             notesError = "Не удалось прочитать список заметок. Исходные данные сохранены.",
             draftError = null,
         )
@@ -26,6 +27,7 @@ class NoteRepositoryWriteGuardTest {
     @Test
     fun malformedDraftAlsoBlocksWritesAndBothErrorsAreReported() {
         val message = repositoryWriteBlockMessage(
+            "Сохранение заблокировано, чтобы не потерять данные.",
             notesError = "Ошибка items",
             draftError = "Ошибка draft",
         )

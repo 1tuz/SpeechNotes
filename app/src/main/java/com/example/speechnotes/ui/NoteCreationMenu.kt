@@ -37,14 +37,16 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import com.example.speechnotes.R
 
 enum class CreationBehavior { CHOOSE, DICTATE, WRITE }
 
+@Composable
 internal fun CreationBehavior.label(): String = when (this) {
-    CreationBehavior.CHOOSE -> "Выбор способа создания"
-    CreationBehavior.DICTATE -> "Сразу диктовать"
-    CreationBehavior.WRITE -> "Сразу писать"
+    CreationBehavior.CHOOSE -> stringResource(R.string.creation_behavior_title)
+    CreationBehavior.DICTATE -> stringResource(R.string.creation_behavior_dictate)
+    CreationBehavior.WRITE -> stringResource(R.string.creation_behavior_write)
 }
 
 /**
@@ -64,6 +66,10 @@ internal fun NoteCreationMenu(
     captureAvailable: Boolean = false,
     onCapture: () -> Unit = {},
 ) {
+    val fabDescription = stringResource(R.string.creation_fab_cd)
+    val fabStateOpen = stringResource(R.string.creation_menu_announce_open)
+    val fabStateClosed = stringResource(R.string.creation_menu_announce_closed)
+    val pickMethodLabel = stringResource(R.string.creation_menu_pick_method)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var suppressClick by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
@@ -103,10 +109,10 @@ internal fun NoteCreationMenu(
                             }
                         }
                     }.semantics {
-                        contentDescription = "Создать заметку"
-                        stateDescription = if (expanded) "Меню открыто" else "Меню закрыто"
+                        contentDescription = fabDescription
+                        stateDescription = if (expanded) fabStateOpen else fabStateClosed
                         if (behavior != CreationBehavior.CHOOSE) customActions = listOf(
-                            CustomAccessibilityAction("Выбрать способ создания") { expanded = true; true },
+                            CustomAccessibilityAction(pickMethodLabel) { expanded = true; true },
                         )
                     },
                 ) {
@@ -130,11 +136,11 @@ internal fun NoteCreationMenu(
                 }
             },
         ) {
-            if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportAudio() }, text = { Text("Из аудиофайла") }, icon = { Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
-            if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportImage() }, text = { Text("Из изображения") }, icon = { Icon(painterResource(R.drawable.ic_document_scanner_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
-            if (captureAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onCapture() }, text = { Text("Сделать снимок") }, icon = { Icon(painterResource(R.drawable.ic_photo_camera_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
-            FloatingActionButtonMenuItem(onClick = { expanded = false; onWrite() }, text = { Text("Написать") }, icon = { Icon(painterResource(R.drawable.ic_material_edit_square), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
-            if (recordAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onRecord() }, text = { Text("Диктовать") }, icon = { Icon(painterResource(R.drawable.ic_shortcut_dictation), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+            if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportAudio() }, text = { Text(stringResource(R.string.creation_menu_audio)) }, icon = { Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
+            if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportImage() }, text = { Text(stringResource(R.string.creation_menu_image)) }, icon = { Icon(painterResource(R.drawable.ic_document_scanner_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
+            if (captureAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onCapture() }, text = { Text(stringResource(R.string.creation_menu_camera)) }, icon = { Icon(painterResource(R.drawable.ic_photo_camera_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
+            FloatingActionButtonMenuItem(onClick = { expanded = false; onWrite() }, text = { Text(stringResource(R.string.creation_menu_write)) }, icon = { Icon(painterResource(R.drawable.ic_material_edit_square), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
+            if (recordAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onRecord() }, text = { Text(stringResource(R.string.creation_menu_dictate)) }, icon = { Icon(painterResource(R.drawable.ic_shortcut_dictation), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

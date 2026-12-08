@@ -21,6 +21,8 @@ data class ModelCardUi(
     val effectWhenRemoved: String = "",
     /** True when "download all" will install this model right after the current one. */
     val queued: Boolean = false,
+    /** Optional packages remain available in settings without blocking first-run setup. */
+    val optional: Boolean = false,
 )
 
 /** Pages of the settings stack; [Main] is the entry point. */

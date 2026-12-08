@@ -2,6 +2,7 @@ package com.example.speechnotes.ui
 
 import androidx.compose.material3.SnackbarHostState
 import android.net.Uri
+import com.example.speechnotes.AppLanguage
 import com.example.speechnotes.Note
 import com.example.speechnotes.ai.NoteTextAction
 import com.example.speechnotes.ai.TextProcessingProgress
@@ -13,6 +14,9 @@ import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.LanguageSelection
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.DictationRecoverySnapshot
+import com.example.speechnotes.speech.diarization.SpeakerTranscript
+import com.example.speechnotes.speech.diarization.SpeakerTurn
+import com.example.speechnotes.speech.diarization.TimedUtterance
 
 /** One finalized piece of a transcript; [newParagraph] follows a pause of about two seconds. */
 data class TranscriptPiece(val text: String, val newParagraph: Boolean = false)
@@ -32,6 +36,13 @@ data class DictationUiState(
     val isPaused: Boolean,
     val languages: LanguageSelection,
     val supportedLanguages: List<String>,
+    val liveSpeakerTranscript: SpeakerTranscript? = null,
+    /** Speaker separation of THIS recording; a session always starts without it. */
+    val diarizationActive: Boolean = false,
+    /** The separation model is installed, so the session toggle is offered at all. */
+    val diarizationAvailable: Boolean = false,
+    /** The live separation engine failed; the transcript itself keeps working. */
+    val diarizationError: String? = null,
     /** What the recognizer actually established about the spoken language, stabilized. */
     val languageStatus: SpeechLanguageStatus = SpeechLanguageStatus.WaitingForSpeech,
 ) {
@@ -103,6 +114,9 @@ data class AppUiState(
     val selectedNoteId: Long? = null,
     val temporaryDraftId: Long? = null,
     val dictation: DictationUiState? = null,
+    val speakerTranscript: SpeakerTranscript? = null,
+    val speakerProcessingNoteId: Long? = null,
+    val liveSpeakerTurns: List<SpeakerTurn> = emptyList(),
     val dictationError: String? = null,
     val languagePickerOpen: Boolean = false,
     val settingsPage: SettingsPage? = null,
@@ -115,6 +129,10 @@ data class AppUiState(
     val modelCards: List<ModelCardUi> = emptyList(),
     val speechModelInstalled: Boolean = false,
     val aiModelInstalled: Boolean = false,
+    val diarizationInstalled: Boolean = false,
+    val diarizationDownloadProgress: Int? = null,
+    val diarizationError: String? = null,
+    val diarizationExpectedSize: String = "18.7 MiB",
     /** The text-recognition kit is downloadable separately from the AI models. */
     val ocrModelInstalled: Boolean = false,
     val showModelOnboarding: Boolean = false,
@@ -122,6 +140,7 @@ data class AppUiState(
     val palette: SpeechNotesPalette = SpeechNotesPalette.Metal,
     val dynamicColorEnabled: Boolean = false,
     val creationBehavior: CreationBehavior = CreationBehavior.CHOOSE,
+    val appLanguage: AppLanguage = AppLanguage.System,
     val searchResults: List<Note>? = null,
     val searchPreviews: Map<Long, String> = emptyMap(),
     val searchFocusRequest: Int = 0,
@@ -159,7 +178,7 @@ interface AppActions {
     fun dismissImageImport()
     fun importAudio()
     fun dismissAudioImport()
-    fun saveAudioTranscript(text: String)
+    fun saveAudioTranscript(text: String, uri: Uri, utterances: List<TimedUtterance>)
     fun pinNotes(ids: List<Long>, pinned: Boolean)
     fun shareNotes(ids: List<Long>, asMarkdownFile: Boolean)
     fun copyNotes(ids: List<Long>)
@@ -176,9 +195,13 @@ interface AppActions {
     fun setPalette(palette: SpeechNotesPalette)
     fun setDynamicColor(enabled: Boolean)
     fun setCreationBehavior(behavior: CreationBehavior)
+    /** Switches the UI language of the app itself (system / Russian / English / Ukrainian). */
+    fun setAppLanguage(language: AppLanguage)
     fun pinDictationShortcut()
     fun pinNoteShortcut()
     fun setLanguages(selection: LanguageSelection)
+    fun downloadDiarizationModel()
+    fun cancelDiarizationDownload()
     fun dictionaryAdd(source: String, replacement: String): String?
     fun dictionaryUpdate(id: Long, source: String, replacement: String): String?
     fun dictionaryRemove(id: Long)
@@ -199,6 +222,12 @@ interface AppActions {
     fun deleteNote(id: Long)
     fun improveText(id: Long, action: NoteTextAction, selectionStart: Int, selectionEnd: Int)
     fun startRecordingInNote(target: com.example.speechnotes.speech.NoteDictationTargetSnapshot)
+    fun renameSpeaker(noteId: Long, speakerId: Int, name: String)
+    fun assignSpeaker(noteId: Long, blockIndex: Int, speakerId: Int)
+    fun newSpeaker(noteId: Long, blockIndex: Int)
+    fun mergeSpeakers(noteId: Long, sourceId: Int, targetId: Int)
+    fun splitSpeakerBlock(noteId: Long, blockIndex: Int, offset: Int)
+    fun seekSpeakerAudio(noteId: Long, timeMs: Long)
     fun completeDictationInsertion(token: Long, noteId: Long, title: String, body: String): Boolean
     fun consumeDictationInsertion(token: Long)
     fun restoreAiOriginal()
@@ -208,6 +237,10 @@ interface AppActions {
     fun cancelRecording()
     fun pauseRecording()
     fun resumeRecording()
+    /** Turns speaker separation on or off for the recording in progress, without stopping it. */
+    fun setSessionDiarization(enabled: Boolean)
+    /** One transient confirmation through the app-wide snackbar pipeline. */
+    fun showMessage(text: String)
     fun openLanguagePicker()
     fun closeLanguagePicker()
     fun requestRecognitionFix()

@@ -1,5 +1,6 @@
 package com.example.speechnotes.imageimport
 
+import com.example.speechnotes.R
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -14,15 +15,16 @@ import java.io.InputStream
 object ImageImportProcessor {
     private const val MAX_EDGE = 2800
 
-    fun load(resolver: ContentResolver, uri: Uri, rotation: Int = 0, crop: ImageCrop = ImageCrop.Original, selection: ImageCropSelection? = null): Bitmap {
+    fun load(context: android.content.Context, uri: Uri, rotation: Int = 0, crop: ImageCrop = ImageCrop.Original, selection: ImageCropSelection? = null): Bitmap {
+        val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri).use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
-        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "Не удалось прочитать изображение" }
+        check(bounds.outWidth > 0 && bounds.outHeight > 0) { context.getString(R.string.image_open_failed) }
         var sample = 1
         while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_EDGE) sample *= 2
         val bitmap = resolver.openInputStream(uri).use { stream ->
             BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: error("Не удалось прочитать изображение")
+        } ?: error(context.getString(R.string.image_open_failed))
         val exifOrientation = resolver.openInputStream(uri).use(::orientation)
         val oriented = orient(bitmap, exifOrientation)
         val rotated = if (rotation % 360 == 0) oriented else {

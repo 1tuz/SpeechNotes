@@ -1,5 +1,6 @@
 package com.example.speechnotes.speech.languages
 
+import com.example.speechnotes.R
 import android.content.Context
 
 /** Languages the user allowed for recognition plus the language a new recording starts in. */
@@ -33,8 +34,8 @@ object RecognitionLanguages {
 
     fun displayName(code: String): String = when (code) {
         "ru" -> "Русский"
-        "en" -> "Английский"
-        "uk" -> "Украинский"
+        "en" -> "English"
+        "uk" -> "Українська"
         else -> code
     }
 
@@ -51,6 +52,7 @@ object RecognitionLanguages {
 
 /** Thin Android-facing persistence for [LanguageSelection]; all logic is pure and unit-tested. */
 class RecognitionLanguageSettings(context: Context) {
+    private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
     /** Missing or unreadable values fall back to [LanguageSelection.DEFAULT] via resolve(empty). */
@@ -68,7 +70,7 @@ class RecognitionLanguageSettings(context: Context) {
                 .putString(LANGS_KEY, resolved.languagesCsv)
                 .putString(START_KEY, resolved.startLanguage)
                 .commit(),
-        ) { "Не удалось сохранить языки распознавания" }
+        ) { appContext.getString(R.string.lang_save_failed) }
     }
 
     private companion object {

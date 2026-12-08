@@ -41,7 +41,7 @@ object DictationNotifications {
         private set
     @Volatile var paused = false
         private set
-    @Volatile var languageLabel: String? = null
+    @Volatile var languageStatus: SpeechLanguageStatus? = null
         private set
     @Volatile private var chronometerBaseMillis = 0L
     @Volatile private var transcriptTail = ""
@@ -50,19 +50,14 @@ object DictationNotifications {
     fun reset() {
         liveUpdateRequested = false
         paused = false
-        languageLabel = null
+        languageStatus = null
         chronometerBaseMillis = 0L
         transcriptTail = ""
     }
 
-    /** Records the speech-language verdict shown next to the recording status. */
+    /** Records the speech-language verdict shown next to the recording status; resolved per locale. */
     fun setLanguageStatus(status: SpeechLanguageStatus) {
-        languageLabel = when (status) {
-            SpeechLanguageStatus.WaitingForSpeech -> "Ожидание речи"
-            SpeechLanguageStatus.Detecting -> "Определение языка…"
-            SpeechLanguageStatus.Auto -> "Автоопределение"
-            is SpeechLanguageStatus.Detected -> RecognitionLanguages.nativeName(status.tag)
-        }
+        languageStatus = status
     }
 
     /**
@@ -114,10 +109,17 @@ object DictationNotifications {
             Intent(context, DictationService::class.java).setAction(action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val language = languageLabel
-        val status = if (paused) "Диктовка на паузе" else "Идёт диктовка"
+        val language = languageStatus?.let { status ->
+            when (status) {
+                SpeechLanguageStatus.WaitingForSpeech -> context.getString(R.string.lang_waiting)
+                SpeechLanguageStatus.Detecting -> context.getString(R.string.lang_detecting)
+                SpeechLanguageStatus.Auto -> context.getString(R.string.lang_auto)
+                is SpeechLanguageStatus.Detected -> RecognitionLanguages.nativeName(status.tag)
+            }
+        }
+        val status = context.getString(if (paused) R.string.notif_status_paused else R.string.notif_status_dictating)
         val bigText = buildString {
-            append(language ?: "Ожидание речи")
+            append(language ?: context.getString(R.string.lang_waiting))
             if (transcriptTail.isNotBlank()) {
                 append("\n\n")
                 append(transcriptTail)
@@ -126,7 +128,7 @@ object DictationNotifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shortcut_dictation)
             .setContentTitle(status)
-            .setContentText(language ?: "Запись речи")
+            .setContentText(language ?: context.getString(R.string.notif_status_speech))
             .setContentIntent(open)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setOngoing(true)
@@ -140,19 +142,19 @@ object DictationNotifications {
         if (paused) {
             builder.addAction(
                 R.drawable.ic_play_24,
-                "Продолжить",
+                context.getString(R.string.common_continue),
                 control(ACTION_RESUME, 3),
             )
         } else {
             builder.addAction(
                 R.drawable.ic_pause_24,
-                "Пауза",
+                context.getString(R.string.dict_button_pause),
                 control(ACTION_PAUSE, 1),
             )
         }
         builder.addAction(
             R.drawable.ic_stop_24,
-            "Сохранить",
+            context.getString(R.string.common_save),
             control(ACTION_SAVE, 2),
         )
         if (!paused) {
@@ -174,9 +176,9 @@ object DictationNotifications {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Диктовка", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL_ID, context.getString(R.string.notif_channel_dictation), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
-                    description = "Показывает, что идёт запись речи"
+                    description = context.getString(R.string.notif_channel_desc)
                 },
             )
         }

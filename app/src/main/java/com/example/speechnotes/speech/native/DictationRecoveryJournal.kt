@@ -1,5 +1,6 @@
 package com.example.speechnotes.speech.native
 
+import com.example.speechnotes.R
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -42,11 +43,14 @@ class DictationJournalCorruptedException(message: String, cause: Throwable? = nu
  * Atomic, app-private write-ahead journal for finalized ASR events. Every mutator replaces the
  * complete snapshot atomically, so a process death yields either the old or the new valid state.
  */
-class DictationRecoveryJournal internal constructor(private val file: File) {
+class DictationRecoveryJournal internal constructor(private val file: File, private val errorContext: android.content.Context? = null) {
     private val lock = Any()
 
     constructor(context: android.content.Context) :
-        this(File(context.applicationContext.filesDir, JOURNAL_FILENAME))
+        this(File(context.applicationContext.filesDir, JOURNAL_FILENAME), context.applicationContext)
+
+    /** Surfaced error text; null context (host-JVM tests) never reaches a user. */
+    private fun errorMessage(resId: Int): String = errorContext?.getString(resId) ?: resId.toString()
 
     /** Returns the pending recovery snapshot without changing or deleting it. */
     fun read(): DictationRecoverySnapshot? = synchronized(lock) { readLocked() }
@@ -129,13 +133,13 @@ class DictationRecoveryJournal internal constructor(private val file: File) {
     private fun clear(noteId: Long): Boolean = synchronized(lock) {
         val current = readLocked() ?: return@synchronized false
         require(current.noteId == noteId) { "Recovery journal note ID does not match." }
-        if (file.exists() && !file.delete()) error("Не удалось очистить журнал восстановления диктовки.")
+        if (file.exists() && !file.delete()) error(errorMessage(R.string.journal_clear_failed))
         true
     }
 
     private fun requireCurrent(noteId: Long): DictationRecoverySnapshot {
         val current = readLocked()
-            ?: throw IllegalStateException("Журнал диктовки ещё не создан.")
+            ?: throw IllegalStateException(errorMessage(R.string.journal_missing))
         require(current.noteId == noteId) { "Recovery journal note ID does not match." }
         return current
     }
@@ -174,7 +178,7 @@ class DictationRecoveryJournal internal constructor(private val file: File) {
             }
         } catch (error: Exception) {
             throw DictationJournalCorruptedException(
-                "Журнал восстановления диктовки повреждён; исходный файл сохранён.",
+                errorMessage(R.string.journal_corrupted),
                 error,
             )
         }
@@ -183,7 +187,7 @@ class DictationRecoveryJournal internal constructor(private val file: File) {
     private fun writeLocked(snapshot: DictationRecoverySnapshot) {
         require(snapshot.noteId > 0)
         require(snapshot.segments.size <= MAX_SEGMENTS)
-        file.parentFile?.let { check(it.exists() || it.mkdirs()) { "Не удалось создать каталог журнала диктовки." } }
+        file.parentFile?.let { check(it.exists() || it.mkdirs()) { errorMessage(R.string.journal_dir_failed) } }
         val temporary = File(file.parentFile, "${file.name}.tmp")
         try {
             FileOutputStream(temporary).use { output ->

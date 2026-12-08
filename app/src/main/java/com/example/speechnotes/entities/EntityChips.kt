@@ -1,5 +1,6 @@
 package com.example.speechnotes.entities
 
+import com.example.speechnotes.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -12,8 +13,8 @@ import java.time.format.DateTimeFormatter
  */
 data class ContextChip(
     val entity: DetectedEntity,
-    /** Short action name: "Событие", "Задача", "Позвонить". */
-    val headline: String,
+    /** Short action name as a string resource: "Событие", "Задача", "Позвонить". */
+    val headlineRes: Int,
     /** Informative tail: "Завтра, 15:00", a task title, a service name. */
     val detail: String?,
     /** Service attached through sentence proximity, subsumed into this chip. */
@@ -62,7 +63,7 @@ object EntityChipPlanner {
                 }
             } else null
             conference?.let { subsumed += it }
-            result += ContextChip(entity, headline(entity, conference), detail(entity, nowMillis, zone), conference)
+            result += ContextChip(entity, headlineRes(entity, conference), detail(entity, nowMillis, zone), conference)
         }
         val sorted = result.sortedBy { order[it.kind] ?: 9 }
         // One chip per unique action target: two URLs, two phones are distinct; duplicate ranges are not.
@@ -89,19 +90,19 @@ object EntityChipPlanner {
         return !text.substring(from, to).contains('\n')
     }
 
-    private fun headline(entity: DetectedEntity, conference: DetectedEntity?): String = when (entity.kind) {
+    private fun headlineRes(entity: DetectedEntity, conference: DetectedEntity?): Int = when (entity.kind) {
         EntityKind.EVENT ->
             if (conference != null || entity.title?.contains("созвон", true) == true ||
                 entity.title?.contains("вебинар", true) == true
-            ) "Видеовстреча" else "Событие"
-        EntityKind.TASK -> "Задача"
-        EntityKind.DEADLINE -> "Срок"
-        EntityKind.DATE_TIME -> "Напомнить"
-        EntityKind.CONFERENCE_LINK -> "Подключиться"
-        EntityKind.URL -> "Открыть ссылку"
-        EntityKind.PHONE -> "Позвонить"
-        EntityKind.EMAIL -> "Написать"
-        EntityKind.ADDRESS -> "Открыть в картах"
+            ) R.string.entity_chip_conference else R.string.entity_chip_event
+        EntityKind.TASK -> R.string.entity_chip_task
+        EntityKind.DEADLINE -> R.string.entity_chip_due
+        EntityKind.DATE_TIME -> R.string.entity_action_remind
+        EntityKind.CONFERENCE_LINK -> R.string.entity_action_join
+        EntityKind.URL -> R.string.entity_action_open_link
+        EntityKind.PHONE -> R.string.entity_action_call
+        EntityKind.EMAIL -> R.string.entity_action_email
+        EntityKind.ADDRESS -> R.string.entity_action_maps
     }
 
     private fun detail(entity: DetectedEntity, nowMillis: Long, zone: ZoneId): String? = when (entity.kind) {
