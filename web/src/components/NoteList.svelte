@@ -6,6 +6,8 @@
   export let activeId: string | null = null;
   export let query = '';
   export let creating = false;
+  export let sidebarOpen = true;
+  export let onToggleSidebar: () => void = () => {};
   export let dictateAvailable = true;
   export let onSearch: (value: string) => void = () => {};
   export let onToggleMenu: () => void = () => {};
@@ -28,6 +30,7 @@
 </script>
 
 <header class="top">
+  <button class="icon sidebar-toggle" aria-label={sidebarOpen ? 'Скрыть список заметок' : 'Показать список заметок'} aria-expanded={sidebarOpen} title={sidebarOpen ? 'Скрыть список заметок' : 'Показать список заметок'} on:click={onToggleSidebar}><Icon name="side_navigation" /></button>
   <h1>SpeechNotes</h1>
   <div class="search">
     <Icon name="search" />
@@ -65,7 +68,7 @@
     </div>
   {/each}
 </div>
-<button class="fab" class:open={creating} aria-label={creating ? 'Закрыть меню' : 'Создать заметку'} on:click={onToggleMenu}><Icon name={creating ? 'close' : 'add'} /></button>
+<button class="fab" class:open={creating} aria-label={creating ? 'Закрыть меню' : 'Создать заметку'} on:click={onToggleMenu}><Icon name={creating ? 'close' : 'add'} /><span>Создать заметку</span></button>
 {#if creating}
   <button class="scrim" aria-label="Закрыть меню" on:click={onToggleMenu}></button>
   <div class="create-menu">

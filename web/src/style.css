@@ -37,6 +37,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100% }
 .workspace-empty { color: var(--muted); text-align: center; margin: auto; padding: 48px 16px }
 .navigation-rail { display: none }
+.sidebar-toggle, .ai-menu-host { display: none }
 
 /* --- Список заметок --- */
 .top, .editor-top { height: 72px; display: flex; align-items: center; padding: 0 16px; gap: 12px; flex-shrink: 0 }
@@ -77,6 +78,7 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 
 .fab { position: absolute; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5; width: 80px; height: 80px; border: 0; border-radius: 24px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; box-shadow: 0 3px 8px #0002; transition: border-radius 250ms ease }
 .fab svg { width: 28px; height: 28px; transition: transform 250ms ease }
+.fab span { display: none }
 .fab.open { border-radius: 40px }
 .fab.open svg { transform: rotate(45deg) }
 .scrim { position: fixed; inset: 0; z-index: 3; border: 0; background: #00000073; cursor: default }
@@ -108,6 +110,9 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .title::placeholder { color: var(--muted) }
 
 .md-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden }
+.md-editor { order: 1 }
+.editor-ai { order: 2; min-width: 0 }
+.editor-toolbar { order: 3 }
 .md-editor .milkdown { outline: none; height: 100% }
 .md-editor .ProseMirror { outline: none; min-height: 100%; font-size: 16px; line-height: 24px; color: var(--text); caret-color: var(--primary); padding-bottom: 12px }
 .md-editor .ProseMirror > p:first-child:only-child:has(> br:only-child)::before { content: 'Текст заметки'; color: var(--muted); position: absolute }
@@ -321,8 +326,16 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .top > .icon { margin-left: auto }
   .back { display: none }
   .editor { max-width: 800px; padding-left: 32px; padding-right: 32px }
-  .fab { right: 24px }
-  .create-menu { right: 24px }
+  .list { padding-top: 84px; padding-bottom: 24px }
+  .fab { top: 16px; left: 16px; right: 16px; bottom: auto; width: auto; height: 52px; border-radius: 16px; display: flex; justify-content: center; gap: 12px; box-shadow: none; font-size: 14px; font-weight: 500 }
+  .fab span { display: inline }
+  .fab svg { width: 24px; height: 24px }
+  .fab.open { border-radius: 16px }
+  .fab.open svg { transform: none }
+  .create-menu { top: 76px; left: 16px; right: auto; bottom: auto; align-items: stretch; gap: 0; width: 220px; padding: 8px; border-radius: 16px; background: var(--container); box-shadow: 0 4px 16px #0003 }
+  .create-menu button, .create-menu button.create-record { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--text); box-shadow: none }
+  .create-menu button.create-record svg { color: var(--muted) }
+  .scrim { background: transparent }
 }
 @media (max-width: 839px) {
   .mobile-hidden { display: none }
@@ -344,6 +357,29 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .navigation-rail button:hover { background: color-mix(in srgb, var(--text) 8%, transparent) }
   .sidebar { max-width: none }
   .top > .icon { display: none }
+  .list { padding-top: 72px; padding-bottom: 24px }
+  .fab { top: 136px; left: 16px; right: auto; bottom: auto; width: 240px; max-width: calc(100% - 32px); height: 52px; border-radius: 16px; display: flex; justify-content: center; gap: 12px; box-shadow: none; font-size: 14px; font-weight: 500 }
+  .fab span { display: inline }
+  .fab svg { width: 24px; height: 24px }
+  .fab.open { border-radius: 16px }
+  .fab.open svg { transform: none }
+  .create-menu { top: 196px; left: 16px; right: auto; bottom: auto; align-items: stretch; gap: 0; width: 220px; padding: 8px; border-radius: 16px; background: var(--container); box-shadow: 0 4px 16px #0003 }
+  .create-menu button, .create-menu button.create-record { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--text); box-shadow: none }
+  .create-menu button.create-record svg { color: var(--muted) }
+  .scrim { background: transparent }
+}
+
+@media (min-width: 600px) {
+  .workspace { background: var(--surface) }
+  .editor-top { border-bottom: 1px solid color-mix(in srgb, var(--muted) 16%, transparent) }
+  .editor { padding-top: 16px }
+  .editor-toolbar { order: -2; flex-wrap: wrap; overflow: visible; border: 0; border-radius: 16px; padding: 4px 8px; background: var(--container) }
+  .editor-toolbar .icon { width: 40px; height: 44px }
+  .editor-ai { order: -1 }
+  .ai-bar { flex-wrap: wrap; overflow: visible; padding: 12px 0 20px }
+  .ai-action { min-height: 36px; border-radius: 12px }
+  .title { padding-top: 8px }
+  .snackbar-editor { bottom: 24px }
 }
 
 @media (hover: hover) {
@@ -358,4 +394,37 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .transcript-window { height: 100%; max-height: none; margin: 0; min-height: 0 }
   .record-controls { grid-column: 1; grid-row: 2; justify-content: center }
   .dictation-error { grid-column: 2; grid-row: 2; align-self: start }
+}
+
+/* Large windows share one header and a collapsible list without remounting the editor. */
+@media (min-width: 600px) {
+  .app { padding-top: 72px }
+  .navigation-rail { display: none }
+  .sidebar, .sidebar.mobile-hidden { display: flex; width: 320px; max-width: 38%; margin: 0; flex: none; border-right: 1px solid color-mix(in srgb, var(--muted) 18%, transparent) }
+  .sidebar.sidebar-collapsed { width: 0; border: 0 }
+  .sidebar-collapsed .list { visibility: hidden }
+  .workspace.mobile-hidden { display: flex }
+  .top { position: fixed; top: 0; left: 0; width: 100%; height: 72px; z-index: 2; background: var(--surface); padding: 0 16px; gap: 12px; flex-wrap: nowrap }
+  .top h1 { flex: 0 0 auto; min-height: 0; font-size: 20px }
+  .top .sidebar-toggle, .top > .icon { display: grid }
+  .top .sidebar-toggle { margin-left: 0 }
+  .top .search { order: 0; margin: 0; width: auto; min-width: 0; max-width: 720px; flex: 1 }
+  .top > .icon:last-child { margin-left: auto }
+  .list { padding: 16px 16px 100px }
+  .fab { position: fixed; top: auto; left: auto; right: 24px; bottom: 24px; width: 64px; height: 64px; max-width: none; border-radius: 20px; z-index: 5; box-shadow: 0 3px 8px #0002 }
+  .fab span { display: none }
+  .fab.open { border-radius: 32px }
+  .create-menu { position: fixed; top: auto; left: auto; right: 24px; bottom: 100px; width: auto; padding: 0; gap: 6px; align-items: flex-end; background: transparent; box-shadow: none }
+  .create-menu button, .create-menu button.create-record { width: auto; min-height: 52px; padding: 0 20px; border-radius: 28px; background: var(--high); color: var(--text); box-shadow: 0 2px 6px #0002 }
+  .create-menu button.create-record { background: var(--primary); color: var(--on-primary) }
+  .create-menu button.create-record svg { color: var(--on-primary) }
+  .scrim { background: #00000073 }
+  .editor { max-width: 800px; background: var(--container); border-radius: 24px 24px 0 0; padding: 16px 32px 0 }
+  .editor-toolbar { background: var(--high) }
+  .editor-ai { align-self: flex-end; position: relative; z-index: 3 }
+  .editor-ai .ai-bar:not(.ai-running) { display: none }
+  .ai-menu-host { display: block; position: relative; padding-top: 8px }
+  .ai-menu-trigger { background: var(--selected) }
+  .ai-menu { top: 60px; right: 0; min-width: 250px }
+  .editor-ai:has(.ai-running), .editor-ai:has(.ai-review) { align-self: stretch }
 }

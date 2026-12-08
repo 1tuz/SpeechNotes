@@ -20,6 +20,7 @@
   let unchangedChunks = 0;
   let progress: AiProgress | null = null;
   let cancelling = false;
+  let menuOpen = false;
   let tab: 'original' | 'changes' | 'result' = 'original';
 
   type DiffPart = { kind: 'added' | 'removed' | 'same'; value: string };
@@ -96,6 +97,14 @@
 </script>
 
 {#if phase === 'idle'}
+  <div class="ai-menu-host">
+    <button class="icon ai-menu-trigger" aria-label="Улучшить текст" title="Улучшить текст" aria-expanded={menuOpen} disabled={!text.trim()} on:click={() => menuOpen = !menuOpen}><Icon name="auto_awesome" /></button>
+    {#if menuOpen}<div class="ai-menu popup">
+      {#each Object.values(AI_OPERATIONS) as item (item.id)}
+        <button on:click={() => { menuOpen = false; void run(item.id); }}><Icon name={item.icon as IconName} /><span>{item.label}</span></button>
+      {/each}
+    </div>{/if}
+  </div>
   <div class="ai-bar" role="toolbar" aria-label="Улучшение текста">
     <span class="ai-bar-label"><Icon name="auto_awesome" />Улучшить</span>
     {#each Object.values(AI_OPERATIONS) as item (item.id)}

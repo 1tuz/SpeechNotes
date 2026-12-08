@@ -19,6 +19,7 @@
   let active: Note | null = null;
   let query = '';
   let creating = false;
+  let sidebarOpen = true;
   let error = '';
   let settings = false;
   let settingsView: 'main' | 'models' = 'main';
@@ -348,12 +349,14 @@
     <button class:nav-selected={!settings} aria-current={!settings ? 'page' : undefined} title="Заметки" on:click={showNotes}><Icon name="short_text" /><span>Заметки</span></button>
     <button class:nav-selected={settings} aria-current={settings ? 'page' : undefined} title="Настройки" on:click={showSettings}><Icon name="settings" /><span>Настройки</span></button>
   </nav>
-  <aside class="sidebar" class:mobile-hidden={!!active || recording || settings} inert={recording}>
+  <aside class="sidebar" class:sidebar-collapsed={!sidebarOpen} class:mobile-hidden={!!active || recording || settings} inert={recording}>
     <NoteList
       notes={notes}
       activeId={active?.id ?? null}
       query={query}
       creating={creating}
+      {sidebarOpen}
+      onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
       onSearch={(value) => (query = value)}
       onToggleMenu={() => (creating = !creating)}
       onOpen={(note) => { editorScreen?.flushPending(); active = active?.id === note.id ? active : note; settings = false; creating = false; }}

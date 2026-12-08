@@ -135,28 +135,6 @@
   </div>
 </header>
 <div class="editor">
-  <textarea class="title" bind:this={titleInput} rows="1" aria-label="Название заметки" placeholder="Название заметки" value={note.title} on:input={(e) => changeTitle(e.currentTarget.value)}></textarea>
-  {#if attachmentUrl}
-    {#if isImage()}<img class="attachment-image" src={attachmentUrl} alt={note.attachment?.name || 'Изображение'} />
-    {:else if isVideo()}<!-- svelte-ignore a11y_media_has_caption: user-provided videos have no caption source -->
-<video controls src={attachmentUrl}></video>
-    {:else}
-      <div class="player-slot"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} /></div>
-    {/if}
-    <a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>
-    {#if isImage()}
-      <div class="transcription-controls"><button class="transcribe-button" disabled={ocrBusy} on:click={runOcr}>{ocrBusy ? 'Распознавание…' : 'Распознать текст'}</button>{#if ocrStatus}<span role="status">{ocrStatus}</span>{/if}</div>
-      {#if ocrResult}<section class="transcription-result" aria-label="Результат распознавания изображения"><h2>Текст изображения</h2><p>{ocrResult}</p><button class="transcribe-button" on:click={() => insertResult(ocrResult)}>Добавить в заметку</button></section>{/if}
-    {/if}
-    {#if isAudio()}
-      <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
-      {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
-    {/if}
-  {/if}
-  <div class="md-editor">
-    <MarkdownEditor bind:this={editorRef} value={note.text} onChange={onMarkdown} onSelection={(value) => hasSelection = value} />
-  </div>
-  <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} />
   <div class="editor-toolbar" aria-label="Форматирование">
     <button class="icon" aria-label="Отменить" title="Отменить" on:mousedown|preventDefault on:click={() => run(actions.undo)}><Icon name="undo" /></button>
     <button class="icon" aria-label="Повторить" title="Повторить" on:mousedown|preventDefault on:click={() => run(actions.redo)}><Icon name="redo" /></button>
@@ -178,4 +156,29 @@
       {#if linkMenu}<div class="link-popup"><input aria-label="Адрес ссылки" placeholder="https://" bind:value={linkHref} on:keydown={(e) => { if (e.key === 'Enter') applyLink(); }} /><button class="link-ok" on:click={applyLink}>Готово</button></div>{/if}
     </div>
   </div>
+  <div class="editor-ai">
+    <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} />
+  </div>
+  <textarea class="title" bind:this={titleInput} rows="1" aria-label="Название заметки" placeholder="Название заметки" value={note.title} on:input={(e) => changeTitle(e.currentTarget.value)}></textarea>
+  {#if attachmentUrl}
+    {#if isImage()}<img class="attachment-image" src={attachmentUrl} alt={note.attachment?.name || 'Изображение'} />
+    {:else if isVideo()}<!-- svelte-ignore a11y_media_has_caption: user-provided videos have no caption source -->
+<video controls src={attachmentUrl}></video>
+    {:else}
+      <div class="player-slot"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} /></div>
+    {/if}
+    <a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>
+    {#if isImage()}
+      <div class="transcription-controls"><button class="transcribe-button" disabled={ocrBusy} on:click={runOcr}>{ocrBusy ? 'Распознавание…' : 'Распознать текст'}</button>{#if ocrStatus}<span role="status">{ocrStatus}</span>{/if}</div>
+      {#if ocrResult}<section class="transcription-result" aria-label="Результат распознавания изображения"><h2>Текст изображения</h2><p>{ocrResult}</p><button class="transcribe-button" on:click={() => insertResult(ocrResult)}>Добавить в заметку</button></section>{/if}
+    {/if}
+    {#if isAudio()}
+      <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
+      {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
+    {/if}
+  {/if}
+  <div class="md-editor">
+    <MarkdownEditor bind:this={editorRef} value={note.text} onChange={onMarkdown} onSelection={(value) => hasSelection = value} />
+  </div>
+
 </div>
