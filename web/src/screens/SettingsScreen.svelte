@@ -10,10 +10,13 @@
   export let onTheme: (value: 'system' | 'light' | 'dark') => void = () => {};
   export let onPalette: (id: string) => void = () => {};
   export let onModels: () => void = () => {};
+  export let onCacheReset: () => void = () => {};
 
   const currentName = () => paletteList.find((item) => item.id === palette)?.name ?? palette;
   $: paletteName = currentName();
   let modelsSummary: { installed: number; total: number; bytes: number } | null = null;
+  let showPalette = false;
+  let showCacheReset = false;
   onMount(() => {
     void modelCards().then((cards: ModelCard[]) => {
       modelsSummary = {
@@ -23,6 +26,10 @@
       };
     });
   });
+  function pick(id: string) {
+    onPalette(id);
+    showPalette = false;
+  }
 </script>
 
 <header class="editor-top">
@@ -39,17 +46,15 @@
       {/each}
     </div>
   </div>
-  <h2>Палитра</h2>
-  <div class="settings-card">
-    <p class="settings-description">{paletteName}</p>
-    <div class="palette-grid" role="radiogroup" aria-label="Палитра">
-      {#each paletteList as item (item.id)}
-        <button role="radio" aria-checked={palette === item.id} class="palette-chip" class:palette-selected={palette === item.id} on:click={() => onPalette(item.id)}>
-          <span class="palette-preview" style:background={palettePreview(item.id).bg}><span class="palette-accent" style:background={palettePreview(item.id).accent}></span></span>
-          <span class="palette-name">{item.name}</span>
-        </button>
-      {/each}
-    </div>
+  <div class="settings-card models-row-card">
+    <button class="models-row" on:click={() => (showPalette = true)}>
+      <span class="palette-preview models-row-icon" style:background={palettePreview(palette).bg}><span class="palette-accent" style:background={palettePreview(palette).accent}></span></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Палитра</span>
+        <span class="models-row-sub">{paletteName}</span>
+      </span>
+      <Icon name="expand_more" />
+    </button>
   </div>
   <h2>Локальные модели</h2>
   <div class="settings-card models-row-card">
@@ -62,4 +67,48 @@
       <Icon name="expand_more" />
     </button>
   </div>
+  <h2>Хранилище</h2>
+  <div class="settings-card models-row-card">
+    <button class="models-row" on:click={() => (showCacheReset = true)}>
+      <span class="model-icon models-row-icon models-row-danger"><Icon name="delete" /></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Сбросить кэш</span>
+        <span class="models-row-sub">Аварийный сброс, если что-то зависнет: очищает кэш и модели, заметки не трогает</span>
+      </span>
+    </button>
+  </div>
 </section>
+
+{#if showPalette}
+  <div class="dialog-scrim" role="presentation" on:click|self={() => (showPalette = false)}>
+    <div class="dialog dialog-wide" role="dialog" aria-modal="true" aria-label="Палитра">
+      <h2>Палитра</h2>
+      <div class="palette-scroll">
+        <div class="palette-grid" role="radiogroup" aria-label="Палитра">
+          {#each paletteList as item (item.id)}
+            <button role="radio" aria-checked={palette === item.id} class="palette-chip" class:palette-selected={palette === item.id} on:click={() => pick(item.id)}>
+              <span class="palette-preview" style:background={palettePreview(item.id).bg}><span class="palette-accent" style:background={palettePreview(item.id).accent}></span></span>
+              <span class="palette-name">{item.name}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button on:click={() => (showPalette = false)}>Закрыть</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if showCacheReset}
+  <div class="dialog-scrim" role="presentation" on:click|self={() => (showCacheReset = false)}>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-label="Сбросить кэш?">
+      <h2>Сбросить кэш?</h2>
+      <p>Будут удалены кэш браузера и загруженные модели (распознавание речи, улучшение текста, распознавание текста). Заметки и их аудио останутся. После сброса приложение перезагрузится.</p>
+      <div class="dialog-actions">
+        <button on:click={() => (showCacheReset = false)}>Отмена</button>
+        <button class="danger" on:click={() => { showCacheReset = false; onCacheReset(); }}>Сбросить</button>
+      </div>
+    </div>
+  </div>
+{/if}

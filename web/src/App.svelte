@@ -74,13 +74,35 @@
   }
   function setPalette(id: string) {
     palette = id;
-    try { localStorage.setItem('speech-notes-palette', id); } catch { error = 'Не удалось сохранить настройку палитры.'; }
+    try { localStorage.setItem('speech-notes-palette', id); localStorage.removeItem('speechnotes-palette'); } catch { error = 'Не удалось сохранить настройку палитры.'; }
     applyTheme(palette, theme);
+  }
+  // Аварийный сброс: кэши PWA и моделей, SW-регистрации, записи моделей и их файлы.
+  // Заметки и их вложения не трогаются; после сброса страница перезагружается.
+  async function emergencyCacheReset() {
+    try {
+      try { localStorage.removeItem('speechnotes-ai-model'); } catch { /* не было */ }
+      const rows = await db.models.toArray();
+      for (const row of rows) await attachments.remove(row.ref).catch(() => {});
+      await db.models.clear().catch(() => {});
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+      const registrations = await navigator.serviceWorker?.getRegistrations?.() || [];
+      for (const registration of registrations) await registration.unregister().catch(() => {});
+      window.location.reload();
+    } catch {
+      error = 'Не удалось сбросить кэш. Попробуйте очистить данные сайта в настройках браузера.';
+    }
   }
   onMount(() => {
     try {
       const saved = localStorage.getItem('speech-notes-theme');
       if (saved === 'system' || saved === 'light' || saved === 'dark') theme = saved;
+      // Миграция старого ключа и чтение текущей палитры.
+      const legacyPalette = localStorage.getItem('speechnotes-palette');
+      if (legacyPalette) { localStorage.setItem('speech-notes-palette', legacyPalette); localStorage.removeItem('speechnotes-palette'); }
       const savedPalette = localStorage.getItem('speech-notes-palette');
       if (savedPalette) palette = savedPalette;
     } catch {}
@@ -327,7 +349,7 @@
       {#if settingsView === 'models'}
         <ModelsScreen onBack={() => (settingsView = 'main')} />
       {:else}
-        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} />
+        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} onCacheReset={() => void emergencyCacheReset()} />
       {/if}
     {:else if recording}
       <RecordingScreen

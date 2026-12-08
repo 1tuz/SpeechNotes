@@ -44,9 +44,10 @@ const ensureContrast = (color: string, background: string, minimumRatio = 4.5) =
   return blend(color, target, high);
 };
 
-// Приглушение вторичного текста: тянем к поверхности, пока контраст держится ≥3:1.
+// Приглушение вторичного текста. В тёмных темах чёрный/почти чёрный запрещён:
+// тянем текст к поверхности лишь слегка, контраст ≥3:1 к наивысшему контейнеру.
 const dimVariant = (text: string, surface: string, dark: boolean, containerHighest: string) => {
-  const dimmed = blend(text, surface, dark ? 0.34 : 0.22);
+  const dimmed = blend(text, surface, dark ? 0.18 : 0.22);
   return contrastRatioWith(dimmed, containerHighest) >= 3 ? dimmed : ensureContrast(text, containerHighest);
 };
 

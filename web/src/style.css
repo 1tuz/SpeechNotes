@@ -257,6 +257,10 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .palette-preview { width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center; border: 1px solid #0000001a }
 .palette-accent { width: 14px; height: 14px; border-radius: 50%; display: block }
 .palette-name { font-size: 13px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dialog-wide { max-width: 520px }
+.palette-scroll { max-height: 52vh; overflow: auto; margin: 0 -8px; padding: 0 8px }
+.models-row-danger { background: color-mix(in srgb, var(--error) 14%, transparent) }
+.models-row-danger svg { color: var(--error) }
 
 /* --- Менеджер моделей --- */
 :root { --models-speech: #3b6480; --models-ai: #665982; --models-ocr: #8c7434 }
