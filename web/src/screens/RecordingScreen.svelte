@@ -52,6 +52,7 @@
   <span class="screen-title">Диктовка</span>
 </header>
 <div class="dictation">
+  <div class="dictation-monitor">
   <div class="status-pill" class:paused class:finishing>
     <span class="dot"></span>{statusLabel}
   </div>
@@ -62,6 +63,7 @@
   </div>
   <div class="wave-holder">
     <AudioWaveform {meter} active={!paused && !finishing && !cancelling} />
+  </div>
   </div>
   <div class="dictation-space"></div>
   <section class="transcript-window" aria-label="Транскрипция">

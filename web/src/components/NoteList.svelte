@@ -29,13 +29,13 @@
 
 <header class="top">
   <h1>SpeechNotes</h1>
+  <div class="search">
+    <Icon name="search" />
+    <input aria-label="Поиск заметок" title="Поиск заметок (Ctrl или ⌘ + F)" placeholder="Поиск заметок" value={query} on:input={(e) => onSearch(e.currentTarget.value)} />
+    {#if query}<button class="icon" aria-label="Очистить поиск" title="Очистить поиск" on:click={() => onSearch('')}><Icon name="close" /></button>{/if}
+  </div>
   <button class="icon" aria-label="Настройки" title="Настройки" on:click={onSettings}><Icon name="settings" /></button>
 </header>
-<div class="search">
-  <Icon name="search" />
-  <input aria-label="Поиск заметок" placeholder="Поиск заметок" value={query} on:input={(e) => onSearch(e.currentTarget.value)} />
-  {#if query}<button class="icon" aria-label="Очистить поиск" on:click={() => onSearch('')}><Icon name="close" /></button>{/if}
-</div>
 <div class="list">
   {#if visible.length === 0}
     <div class="empty">

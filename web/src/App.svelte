@@ -12,6 +12,7 @@
   import { DictationController } from './speech/dictation';
   import { WaveformMeter } from './speech/waveform';
   import { applyTheme } from './theme';
+  import Icon from './Icon.svelte';
   import type { Word } from './transcription';
 
   let notes: Note[] = [];
@@ -28,6 +29,7 @@
   let saveRevision = 0;
   let importKind: 'image' | 'audio' = 'image';
   let importInput: HTMLInputElement;
+  let editorScreen: EditorScreen;
   let captureInput: HTMLInputElement;
   let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
   let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
@@ -141,6 +143,7 @@
     void save(active);
   }
   async function create() {
+    editorScreen?.flushPending();
     const note: Note = { id: crypto.randomUUID(), title: '', text: '', updatedAt: Date.now(), pinned: false };
     active = note; settings = false; creating = false;
     await save(note);
@@ -182,6 +185,7 @@
     };
   }
   async function importFile(file: File) {
+    editorScreen?.flushPending();
     try {
       let note: Note;
       const kind = fileKind(file.name, file.type);
@@ -204,6 +208,7 @@
   }
 
   async function startRecording() {
+    editorScreen?.flushPending();
     try {
       dictation = new DictationController();
       meter = new WaveformMeter();
@@ -305,6 +310,22 @@
     const file = Array.from(event.clipboardData?.items || []).find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
     if (file) { event.preventDefault(); void importFile(file); }
   }
+  function showNotes() {
+    editorScreen?.flushPending();
+    active = null; settings = false; creating = false;
+  }
+  function showSettings() {
+    editorScreen?.flushPending();
+    settingsView = 'main'; settings = true; creating = false;
+  }
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || dialog || recording) return;
+    if (event.key === 'Escape' && creating) { creating = false; event.preventDefault(); return; }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      const search = document.querySelector<HTMLInputElement>('.search input');
+      if (search?.getClientRects().length) { event.preventDefault(); search.focus(); search.select(); }
+    }
+  }
   $: {
     const key = active?.attachment?.id || (active?.audio ? 'legacy-' + active.id : '');
     if (key !== attachmentKey) { attachmentKey = key; void loadAttachment(active); }
@@ -321,9 +342,13 @@
   }
 </script>
 
-<svelte:window on:dragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} on:drop={handleDrop} on:paste={handlePaste} />
+<svelte:window on:dragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} on:drop={handleDrop} on:paste={handlePaste} on:keydown={handleKeydown} />
 <div class="app">
-  <aside class="sidebar" class:mobile-hidden={!!active || recording || settings}>
+  <nav class="navigation-rail" aria-label="Основная навигация" inert={recording}>
+    <button class:nav-selected={!settings} aria-current={!settings ? 'page' : undefined} title="Заметки" on:click={showNotes}><Icon name="short_text" /><span>Заметки</span></button>
+    <button class:nav-selected={settings} aria-current={settings ? 'page' : undefined} title="Настройки" on:click={showSettings}><Icon name="settings" /><span>Настройки</span></button>
+  </nav>
+  <aside class="sidebar" class:mobile-hidden={!!active || recording || settings} inert={recording}>
     <NoteList
       notes={notes}
       activeId={active?.id ?? null}
@@ -331,7 +356,7 @@
       creating={creating}
       onSearch={(value) => (query = value)}
       onToggleMenu={() => (creating = !creating)}
-      onOpen={(note) => { active = note; settings = false; creating = false; }}
+      onOpen={(note) => { editorScreen?.flushPending(); active = active?.id === note.id ? active : note; settings = false; creating = false; }}
       onDictate={() => { creating = false; void startRecording(); }}
       onWrite={() => { creating = false; void create(); }}
       onCapture={() => { creating = false; captureInput.click(); }}
@@ -341,7 +366,7 @@
       onShare={share}
       onExport={download}
       onRemove={removeNote}
-      onSettings={() => { settings = true; creating = false; }}
+      onSettings={showSettings}
     />
   </aside>
   <main class="workspace" class:mobile-hidden={!active && !recording && !settings}>
@@ -369,6 +394,7 @@
       />
     {:else if active}
       <EditorScreen
+        bind:this={editorScreen}
         note={active}
         attachmentUrl={attachmentUrl}
         saveState={saveState}
@@ -385,8 +411,7 @@
 </div>
 
 {#if dialog}
-  <!-- svelte-ignore a11y_no_static_element_interactions: закрываем диалог кликом по подложке -->
-  <div class="dialog-scrim" on:click|self={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>
+  <div class="dialog-scrim" role="presentation" on:click|self={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-label={dialog.title}>
       <h2>{dialog.title}</h2>
       <p>{dialog.text}</p>

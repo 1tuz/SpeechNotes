@@ -54,7 +54,7 @@
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { saveTimer = undefined; if (alive) onUpdate('text', markdown); }, 300);
   }
-  function flushPending() {
+  export function flushPending() {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = undefined;

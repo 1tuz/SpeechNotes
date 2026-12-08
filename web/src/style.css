@@ -36,6 +36,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .sidebar { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; max-width: 760px; margin: auto }
 .workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100% }
 .workspace-empty { color: var(--muted); text-align: center; margin: auto; padding: 48px 16px }
+.navigation-rail { display: none }
 
 /* --- Список заметок --- */
 .top, .editor-top { height: 72px; display: flex; align-items: center; padding: 0 16px; gap: 12px; flex-shrink: 0 }
@@ -48,7 +49,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 .search { margin: 0 16px 12px; background: var(--high); height: 56px; border-radius: 28px; display: flex; align-items: center; padding-left: 18px; gap: 12px; flex: none }
 .search > svg { flex: none; width: 24px; height: 24px; color: var(--muted) }
-.search input { border: 0; outline: 0; background: transparent; min-width: 0; flex: 1; font-size: 16px; color: var(--text) }
+.search input { border: 0; background: transparent; min-width: 0; flex: 1; font-size: 16px; color: var(--text) }
+.search:focus-within { outline: 2px solid var(--primary); outline-offset: 2px }
+.search input:focus-visible { outline: none }
 .search .icon { width: 40px; height: 40px; margin-right: 8px }
 .search .icon svg { width: 22px; height: 22px }
 .search input::placeholder { color: var(--muted); opacity: 0.8 }
@@ -104,7 +107,7 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .title { border: 0; background: transparent; color: var(--text); font-size: 24px; line-height: 32px; font-weight: 500; padding: 8px 0; outline: 0; resize: none; overflow: hidden }
 .title::placeholder { color: var(--muted) }
 
-.md-editor { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+.md-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden }
 .md-editor .milkdown { outline: none; height: 100% }
 .md-editor .ProseMirror { outline: none; min-height: 100%; font-size: 16px; line-height: 24px; color: var(--text); caret-color: var(--primary); padding-bottom: 12px }
 .md-editor .ProseMirror > p:first-child:only-child:has(> br:only-child)::before { content: 'Текст заметки'; color: var(--muted); position: absolute }
@@ -198,6 +201,7 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 
 /* --- Диктовка --- */
 .dictation { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 10px 16px 0; min-height: 0 }
+.dictation-monitor { display: flex; flex-direction: column; align-items: center; width: 100% }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px; border-radius: 20px; background: color-mix(in srgb, var(--recording) 14%, transparent); color: var(--recording); font-size: 14px; line-height: 18px }
 .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--recording); animation: pulse 1s linear infinite alternate }
 .status-pill.paused, .status-pill.finishing { background: var(--high); color: var(--muted) }
@@ -309,18 +313,49 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 
 /* --- Адаптив --- */
 @media (min-width: 840px) {
-  .sidebar { width: 360px; max-width: 38%; margin: 0; border-right: 1px solid #0000000d }
+  .app { padding-top: 72px }
+  .sidebar { width: 360px; max-width: 38%; margin: 0; border-right: 1px solid color-mix(in srgb, var(--muted) 20%, transparent) }
+  .top { position: absolute; top: -72px; left: 0; width: 100vw; z-index: 2; background: var(--surface); padding: 0 24px; gap: 24px }
+  .top h1 { flex: 0 0 288px }
+  .top .search { margin: 0; min-width: 0; max-width: 720px; flex: 1 }
+  .top > .icon { margin-left: auto }
   .back { display: none }
-  .editor { padding-left: 32px; padding-right: 32px }
+  .editor { max-width: 800px; padding-left: 32px; padding-right: 32px }
   .fab { right: 24px }
   .create-menu { right: 24px }
 }
 @media (max-width: 839px) {
   .mobile-hidden { display: none }
   .workspace { width: 100% }
-  .top { height: 64px }
+  .top { height: auto; min-height: 64px; flex-wrap: wrap; gap: 0; padding: 0 16px }
+  .top h1 { min-height: 64px; display: flex; align-items: center }
+  .top .search { order: 2; width: 100%; margin: 0 0 12px }
   .editor-top { height: 64px }
   .editor { padding: 4px 16px 0 }
   .fab { right: 16px }
   .create-menu { right: 16px }
+}
+
+@media (min-width: 600px) and (max-width: 839px) {
+  .navigation-rail { display: flex; flex: 0 0 80px; flex-direction: column; align-items: center; gap: 12px; padding: 16px 4px; border-right: 1px solid color-mix(in srgb, var(--muted) 20%, transparent) }
+  .navigation-rail button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 72px; min-height: 64px; padding: 4px; border: 0; border-radius: 16px; background: transparent; font-size: 12px }
+  .navigation-rail button svg { width: 56px; height: 32px; padding: 4px 16px; border-radius: 16px }
+  .navigation-rail .nav-selected svg { background: var(--selected) }
+  .navigation-rail button:hover { background: color-mix(in srgb, var(--text) 8%, transparent) }
+  .sidebar { max-width: none }
+  .top > .icon { display: none }
+}
+
+@media (hover: hover) {
+  .icon:hover, .note-main:hover, .popup button:hover { background: color-mix(in srgb, var(--text) 8%, transparent) }
+  .note-main { border-radius: 16px }
+}
+
+@media (min-width: 1200px) and (min-height: 600px) {
+  .dictation { display: grid; grid-template-columns: minmax(240px, 360px) minmax(320px, 680px); grid-template-rows: 1fr auto; justify-content: center; align-items: stretch; gap: 16px 32px; padding: 24px 32px 0 }
+  .dictation-monitor { align-self: center }
+  .dictation-space { display: none }
+  .transcript-window { height: 100%; max-height: none; margin: 0; min-height: 0 }
+  .record-controls { grid-column: 1; grid-row: 2; justify-content: center }
+  .dictation-error { grid-column: 2; grid-row: 2; align-self: start }
 }
