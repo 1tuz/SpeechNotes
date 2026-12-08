@@ -27,8 +27,12 @@
   const timeFormat = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' });
   $: visible = sortedNotes(notes).filter((note) => `${note.title} ${note.text}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   function closeMenu() { menu = null; }
+  function dismissOutside(event: PointerEvent) {
+    if (menu && event.target instanceof Element && !event.target.closest('.more')) closeMenu();
+  }
 </script>
 
+<svelte:window on:pointerdown={dismissOutside} on:keydown={(event) => { if (event.key === 'Escape') closeMenu(); }} />
 <header class="top">
   <button class="icon sidebar-toggle" aria-label={sidebarOpen ? 'Скрыть список заметок' : 'Показать список заметок'} aria-expanded={sidebarOpen} title={sidebarOpen ? 'Скрыть список заметок' : 'Показать список заметок'} on:click={onToggleSidebar}><Icon name="side_navigation" /></button>
   <h1>SpeechNotes</h1>

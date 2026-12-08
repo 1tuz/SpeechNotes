@@ -43,6 +43,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .top, .editor-top { height: 72px; display: flex; align-items: center; padding: 0 16px; gap: 12px; flex-shrink: 0 }
 .top h1 { font-size: 24px; line-height: 32px; font-weight: 400; margin: 0; flex: 1 }
 .icon { width: 48px; height: 48px; border: 0; border-radius: 50%; background: transparent; padding: 0; display: grid; place-items: center; flex: none }
+.top .sidebar-toggle { display: none }
 .icon:hover { background: #0000000c }
 .icon svg { width: 24px; height: 24px }
 .icon:disabled { opacity: 0.38; cursor: default }
@@ -415,13 +416,18 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .fab span { display: none }
   .fab.open { border-radius: 32px }
   .create-menu { position: fixed; top: auto; left: auto; right: 24px; bottom: 100px; width: auto; padding: 0; gap: 6px; align-items: flex-end; background: transparent; box-shadow: none }
+  .create-menu { min-width: 0; border-radius: 0 }
   .create-menu button, .create-menu button.create-record { width: auto; min-height: 52px; padding: 0 20px; border-radius: 28px; background: var(--high); color: var(--text); box-shadow: 0 2px 6px #0002 }
   .create-menu button.create-record { background: var(--primary); color: var(--on-primary) }
   .create-menu button.create-record svg { color: var(--on-primary) }
   .scrim { background: #00000073 }
-  .editor { max-width: 800px; background: var(--container); border-radius: 24px 24px 0 0; padding: 16px 32px 0 }
+  .editor { max-width: none; background: var(--container); border-radius: 24px 24px 0 0; padding: 16px 32px 0 }
+  .editor > * { width: 100%; max-width: 736px; margin-inline: auto }
+  .editor > .editor-ai { width: 100%; margin-inline: auto; align-self: stretch; display: flex; justify-content: flex-end }
+  .editor > .editor-ai:has(.ai-running), .editor > .editor-ai:has(.ai-review) { width: 100%; display: block }
+  .md-editor .ProseMirror { padding-inline: 0 }
   .editor-toolbar { background: var(--high) }
-  .editor-ai { align-self: flex-end; position: relative; z-index: 3 }
+  .editor-ai { align-self: flex-end; position: relative }
   .editor-ai .ai-bar:not(.ai-running) { display: none }
   .ai-menu-host { display: block; position: relative; padding-top: 8px }
   .ai-menu-trigger { background: var(--selected) }
