@@ -12,8 +12,7 @@
   export let onModels: () => void = () => {};
   export let onCacheReset: () => void = () => {};
 
-  const currentName = () => paletteList.find((item) => item.id === palette)?.name ?? palette;
-  $: paletteName = currentName();
+  $: paletteName = paletteList.find((item) => item.id === palette)?.name ?? palette;
   let modelsSummary: { installed: number; total: number; bytes: number } | null = null;
   let showPalette = false;
   let showCacheReset = false;

@@ -24,13 +24,8 @@
   export let onSettings: () => void = () => {};
 
   let menu: string | null = null;
-  let filter: 'all' | 'pinned' | 'audio' | 'image' = 'all';
   const timeFormat = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  $: visible = sortedNotes(notes).filter((note) => {
-    const matchesText = `${note.title} ${note.text}`.toLocaleLowerCase().includes(query.toLocaleLowerCase());
-    const type = note.attachment?.type || '';
-    return matchesText && (filter === 'all' || (filter === 'pinned' && note.pinned) || (filter === 'audio' && (Boolean(note.audio) || type.startsWith('audio/') || type.startsWith('video/'))) || (filter === 'image' && type.startsWith('image/')));
-  });
+  $: visible = sortedNotes(notes).filter((note) => `${note.title} ${note.text}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   function closeMenu() { menu = null; }
   function dismissOutside(event: PointerEvent) {
     if (menu && event.target instanceof Element && !event.target.closest('.more')) closeMenu();
@@ -50,16 +45,11 @@
   <button class="icon" aria-label="Настройки" title="Настройки" on:click={onSettings}><Icon name="settings" /></button>
 </header>
 <div class="list">
-  <div class="search-filters" aria-label="Фильтры заметок">
-    {#each [{id:'all', label:'Все'}, {id:'pinned', label:'Закреплённые'}, {id:'audio', label:'Аудио'}, {id:'image', label:'Изображения'}] as item}
-      <button class:filter-selected={filter === item.id} aria-pressed={filter === item.id} on:click={() => filter = item.id as typeof filter}>{item.label}</button>
-    {/each}
-  </div>
   {#if visible.length === 0}
     <div class="empty">
       <div class="empty-icon"><Icon name="mic" /></div>
-      <p class="empty-title">{query || filter !== 'all' ? 'Ничего не найдено' : 'Здесь пока пусто'}</p>
-      <p class="empty-hint">{query || filter !== 'all' ? 'Попробуйте изменить запрос или фильтр' : 'Первая запись появится в этом списке'}</p>
+      <p class="empty-title">{query ? 'Ничего не найдено' : 'Здесь пока пусто'}</p>
+      <p class="empty-hint">{query ? 'Попробуйте изменить запрос' : 'Первая запись появится в этом списке'}</p>
     </div>
   {/if}
   {#each visible as note (note.id)}
