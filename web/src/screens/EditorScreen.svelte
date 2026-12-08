@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Icon from '../Icon.svelte';
   import MarkdownEditor from '../markdown/MarkdownEditor.svelte';
+  import AudioPlayer from '../components/AudioPlayer.svelte';
   import { actions, type EditorAction } from '../markdown/commands';
   import { attachments } from '../attachments';
   import type { Note } from '../notes';
@@ -131,7 +132,7 @@
     {:else if isVideo()}<!-- svelte-ignore a11y_media_has_caption: user-provided videos have no caption source -->
 <video controls src={attachmentUrl}></video>
     {:else}
-      <audio controls src={attachmentUrl}></audio>
+      <div class="player-slot"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} /></div>
     {/if}
     <a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>
     {#if isImage()}

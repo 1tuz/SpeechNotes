@@ -1,13 +1,16 @@
-/* SpeechNotes web — палитра и токены перенесены из Android (ui/Theme.kt, DesignTokens.kt). */
+/* SpeechNotes web — переменные палитры выставляются из src/theme.ts (порт Theme.kt,
+   65 палитр Android). Значения ниже — Metal light как fallback до применения JS. */
 :root {
   font-family: Roboto, 'Segoe UI', system-ui, sans-serif;
   font-synthesis: none;
   color-scheme: light dark;
   --surface: #f7f9fa;
-  --container: #eef1f4;
+  --container: #ebeff1;
   --card: #e4eaed;
   --high: #dce4e8;
-  --selected: #cee5f4;
+  --selected: #e3e7e9;
+  --selected-strong: #cee5f4;
+  --on-selected: #102f40;
   --text: #191d20;
   --muted: #404c53;
   --primary: #365f75;
@@ -16,44 +19,12 @@
   --recording: #b95847;
   --error: #b3261e;
   --error-container: #ffdad6;
-  --on-error-container: #93000a;
-  --outline: #80808040;
+  --on-error-container: #410002;
+  --outline: #707d85;
+  --snackbar-bg: #191d20;
+  --snackbar-text: #f7f9fa;
   color: var(--text);
   background: var(--surface);
-}
-:root[data-theme='dark'] {
-  --surface: #14181c;
-  --container: #1f252b;
-  --card: #303840;
-  --high: #39434d;
-  --selected: #354956;
-  --text: #e0e5ea;
-  --muted: #aab8c3;
-  --primary: #b0cddf;
-  --on-primary: #173344;
-  --success: #93c0a6;
-  --recording: #e5a18d;
-  --error: #f2b8b5;
-  --error-container: #93000a;
-  --on-error-container: #ffdad6;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --surface: #14181c;
-    --container: #1f252b;
-    --card: #303840;
-    --high: #39434d;
-    --selected: #354956;
-    --text: #e0e5ea;
-    --muted: #aab8c3;
-    --primary: #b0cddf;
-    --on-primary: #173344;
-    --success: #93c0a6;
-    --recording: #e5a18d;
-    --error: #f2b8b5;
-    --error-container: #93000a;
-    --on-error-container: #ffdad6;
-  }
 }
 * { box-sizing: border-box }
 body { margin: 0 }
@@ -180,7 +151,6 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 /* --- Вложения, OCR и транскрипция --- */
 .attachment-image, .editor video { display: block; max-width: 100%; max-height: 35vh; object-fit: contain; object-position: left center; margin: 4px 0 16px; border-radius: 12px }
 .editor video { width: 100% }
-.editor audio { width: 100%; margin: 4px 0 16px }
 .attachment-download { align-self: flex-start; color: var(--primary); font-size: 14px; margin: 0 0 16px }
 .transcription-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px }
 .transcription-controls span { font-size: 13px; color: var(--muted) }
@@ -194,11 +164,27 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .dictation { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 10px 16px 0; min-height: 0 }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px; border-radius: 20px; background: color-mix(in srgb, var(--recording) 14%, transparent); color: var(--recording); font-size: 14px; line-height: 18px }
 .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--recording); animation: pulse 1s linear infinite alternate }
-.status-pill.paused { background: var(--high); color: var(--muted) }
-.status-pill.paused .dot { background: var(--muted); animation: none }
+.status-pill.paused, .status-pill.finishing { background: var(--high); color: var(--muted) }
+.status-pill.paused .dot, .status-pill.finishing .dot { background: var(--muted); animation: none }
 @keyframes pulse { from { opacity: 0.45 } to { opacity: 1 } }
 .clock { font-size: 32px; line-height: 38px; font-variant-numeric: tabular-nums; text-align: center; margin: 8px 0 2px }
-.dictation-space { flex: 1 }
+.language-line { display: flex; align-items: center; justify-content: center; gap: 6px; height: 20px; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px }
+.language-line svg { width: 16px; height: 16px; flex: none }
+.wave-holder { width: 100%; padding: 12px 0 }
+.dictation-space { flex: 1; min-height: 12px }
+.transcript-window { width: 100%; background: var(--container); border-radius: 20px; display: flex; flex-direction: column; min-height: 180px; max-height: 42vh; margin-bottom: 8px }
+.transcript-header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 16px }
+.transcript-header span { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--muted) }
+.transcript-header .icon { width: 40px; height: 40px }
+.transcript-header .icon svg { width: 22px; height: 22px; color: var(--muted) }
+.transcript-body { padding: 12px 16px 16px; overflow: auto; flex: 1; min-height: 0 }
+.transcript-body h3 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0 }
+.transcript-body p { font-size: 14px; line-height: 20px; color: var(--muted); margin: 4px 0 0 }
+.transcript-body .transcript-empty { font-size: 16px; line-height: 24px; color: var(--muted); margin: 0 }
+.transcript-text { font-size: 16px; line-height: 24px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere }
+.transcript-text .partial { color: var(--muted) }
+.dictation-error { display: flex; align-items: center; gap: 6px; color: var(--error); font-size: 14px; line-height: 20px; margin: 8px 0 0 }
+.dictation-error svg { width: 18px; height: 18px; flex: none }
 .record-controls { display: flex; align-items: flex-end; gap: 32px; padding-bottom: calc(20px + env(safe-area-inset-bottom)) }
 .round-control, .record-button { border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px }
 .round-control svg { width: 48px; height: 48px; padding: 12px; border-radius: 50%; background: var(--high); color: var(--text); box-sizing: border-box }
@@ -206,15 +192,35 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .round-control span, .record-button span { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted) }
 .round-control:disabled, .record-button:disabled { opacity: 0.38; cursor: default }
 
+/* --- Аудиоплеер --- */
+.player-slot { margin: 4px 0 16px }
+.player { background: var(--container); border-radius: 20px; padding: 12px 16px 8px; --wave-played: var(--primary); --wave-rest: color-mix(in srgb, var(--muted) 38%, transparent) }
+.player .wave-holder { height: 56px; display: flex; align-items: center; cursor: pointer; touch-action: none; border-radius: 8px; outline-offset: -2px }
+.player canvas { width: 100%; height: 100%; display: block }
+.player-controls { display: flex; align-items: center; gap: 4px; padding-bottom: 4px }
+.player-controls .play { background: var(--selected); width: 44px; height: 44px }
+.player-controls .play svg { width: 24px; height: 24px }
+.player-time { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted); margin-left: 8px }
+.player-flex { flex: 1 }
+.player a.icon { text-decoration: none; width: 40px; height: 40px }
+.player a.icon svg { width: 22px; height: 22px; color: var(--muted) }
+
 /* --- Настройки --- */
 .settings-title { font-size: 22px; line-height: 28px }
 .settings-content { width: 100%; max-width: 720px; margin: 0 auto; padding: 8px 16px 24px; overflow: auto }
 .settings-content h2 { color: var(--primary); font-size: 12px; line-height: 16px; font-weight: 500; margin: 16px 0 8px; padding-left: 4px }
 .settings-card { background: var(--container); border-radius: 20px; padding: 16px }
 .settings-description { font-size: 14px; line-height: 20px; margin: 0 0 12px }
-.segmented { display: flex; border: 1px solid var(--muted); border-radius: 20px; overflow: hidden }
+.segmented { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden }
 .segment { flex: 1; height: 40px; border: 0; background: transparent; font-size: 14px; font-weight: 500; padding: 0 12px }
 .segment-selected { background: var(--selected); color: var(--text) }
+.palette-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px }
+.palette-chip { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; border-radius: 12px; padding: 8px 10px; min-height: 44px; text-align: left }
+.palette-chip:hover { background: #0000000d }
+.palette-chip.palette-selected { background: var(--selected); box-shadow: inset 0 0 0 1px var(--primary) }
+.palette-preview { width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center; border: 1px solid #0000001a }
+.palette-accent { width: 14px; height: 14px; border-radius: 50%; display: block }
+.palette-name { font-size: 13px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 
 /* --- Диалоги и снекбар --- */
 .dialog-scrim { position: fixed; inset: 0; z-index: 20; background: #00000073; display: grid; place-items: center; padding: 24px }
@@ -225,9 +231,11 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .dialog-actions button { border: 0; background: transparent; border-radius: 20px; height: 40px; padding: 0 16px; color: var(--primary); font-weight: 500 }
 .dialog-actions button.danger { color: var(--error) }
 
-.snackbar { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 8px; background: #303438; color: #f0f4f8; padding: 14px 16px; z-index: 30; min-width: min(90vw, 340px); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; line-height: 20px }
-.snackbar button { border: 0; background: transparent; color: #cee5f4; font-weight: 500 }
-.snackbar a { color: #cee5f4; white-space: nowrap }
+.snackbar { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 8px; background: var(--snackbar-bg); color: var(--snackbar-text); padding: 14px 16px; z-index: 30; min-width: min(90vw, 340px); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; line-height: 20px }
+/* В редакторе снекбар не перекрывает панель форматирования (как SnackbarHost над тулбаром в Android). */
+.snackbar-editor { bottom: calc(84px + env(safe-area-inset-bottom)) }
+.snackbar button { border: 0; background: transparent; color: var(--snackbar-text); font-weight: 500 }
+.snackbar a { color: var(--snackbar-text); white-space: nowrap }
 
 /* --- Адаптив --- */
 @media (min-width: 840px) {

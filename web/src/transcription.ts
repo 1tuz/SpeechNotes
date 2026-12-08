@@ -17,7 +17,7 @@ export function selectLanguage(languages: string[], scores: ArrayLike<number>): 
   return scores[i] >= 0.85 && ['ru', 'en', 'uk'].includes(languages[i]) ? languages[i] : null;
 }
 const base = 'https://raw.githubusercontent.com/dkaraush/tinyasr/70dc7786290e6481693242ab9f296b6e446576e1/models/';
-const models = [
+export const models = [
   { name: 'en-ru-uk.tzf', archive: '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53', hash: '78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69' },
   { name: 'silero_vad.onnx', archive: '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13', hash: 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31' },
   { name: 'tinylid.bin', archive: 'bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5', hash: '866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b' },
@@ -26,7 +26,7 @@ async function hash(data: Uint8Array): Promise<string> {
   const copy = new Uint8Array(data);
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', copy.buffer))).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function modelFile(spec: typeof models[number], status: (text: string) => void): Promise<ArrayBuffer> {
+export async function modelFile(spec: typeof models[number], status: (text: string) => void): Promise<ArrayBuffer> {
   const existing = await db.models.get(spec.name);
   if (existing) {
     try { const bytes = new Uint8Array(await (await attachments.get(existing.ref)).arrayBuffer()); if (await hash(bytes) === spec.hash) return bytes.buffer; } catch { /* Re-fetch an unavailable cached model. */ }
@@ -58,7 +58,7 @@ async function modelFile(spec: typeof models[number], status: (text: string) => 
   if (existing) await attachments.remove(existing.ref as AttachmentRef).catch(() => {});
   return new Uint8Array(bytes).buffer;
 }
-async function detectLanguage(pcm: Float32Array, model: ArrayBuffer): Promise<string | null> {
+export async function detectLanguage(pcm: Float32Array, model: ArrayBuffer): Promise<string | null> {
   const response = await fetch(`${import.meta.env.BASE_URL}asr/tinylid.wasm`);
   if (!response.ok) throw new Error('Не удалось загрузить определение языка.');
   const wasm = await response.arrayBuffer();

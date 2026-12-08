@@ -1,9 +1,15 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import { paletteList, palettePreview } from '../theme';
 
   export let theme: 'system' | 'light' | 'dark' = 'system';
+  export let palette = 'metal';
   export let onBack: () => void = () => {};
   export let onTheme: (value: 'system' | 'light' | 'dark') => void = () => {};
+  export let onPalette: (id: string) => void = () => {};
+
+  const currentName = () => paletteList.find((item) => item.id === palette)?.name ?? palette;
+  $: paletteName = currentName();
 </script>
 
 <header class="editor-top">
@@ -17,6 +23,18 @@
     <div class="segmented" role="radiogroup" aria-label="Тема приложения">
       {#each [['system', 'Система'], ['light', 'Светлая'], ['dark', 'Тёмная']] as [value, label]}
         <button role="radio" aria-checked={theme === value} class="segment" class:segment-selected={theme === value} on:click={() => onTheme(value as 'system' | 'light' | 'dark')}>{label}</button>
+      {/each}
+    </div>
+  </div>
+  <h2>Палитра</h2>
+  <div class="settings-card">
+    <p class="settings-description">{paletteName}</p>
+    <div class="palette-grid" role="radiogroup" aria-label="Палитра">
+      {#each paletteList as item (item.id)}
+        <button role="radio" aria-checked={palette === item.id} class="palette-chip" class:palette-selected={palette === item.id} on:click={() => onPalette(item.id)}>
+          <span class="palette-preview" style:background={palettePreview(item.id).bg}><span class="palette-accent" style:background={palettePreview(item.id).accent}></span></span>
+          <span class="palette-name">{item.name}</span>
+        </button>
       {/each}
     </div>
   </div>

@@ -1,0 +1,847 @@
+{
+ "vice": {
+  "name": "Vice",
+  "light": [
+   "FFF6FB",
+   "311426",
+   "B32370"
+  ],
+  "dark": [
+   "1A1023",
+   "FFF0F8",
+   "FF4FA3"
+  ]
+ },
+ "obsidium": {
+  "name": "Obsidium",
+  "light": [
+   "FFFFFF",
+   "181A20",
+   "1471EB"
+  ],
+  "dark": [
+   "090B11",
+   "F5F7FA",
+   "5690DC"
+  ]
+ },
+ "obsidian": {
+  "name": "Obsidian",
+  "light": [
+   "FFFFFF",
+   "202020",
+   "7C3AED"
+  ],
+  "dark": [
+   "202020",
+   "DCDDDE",
+   "A78BFA"
+  ]
+ },
+ "dracula": {
+  "name": "Dracula",
+  "light": [
+   "F8F8F2",
+   "282A36",
+   "6441A5"
+  ],
+  "dark": [
+   "282A36",
+   "F8F8F2",
+   "BD93F9"
+  ]
+ },
+ "vscode": {
+  "name": "Vscode",
+  "light": [
+   "FFFFFF",
+   "1F1F1F",
+   "005FB8"
+  ],
+  "dark": [
+   "1E1E1E",
+   "CCCCCC",
+   "3794FF"
+  ]
+ },
+ "cursor": {
+  "name": "Cursor",
+  "light": [
+   "FFFFFF",
+   "1A1A1A",
+   "6750A4"
+  ],
+  "dark": [
+   "181818",
+   "E6E6E6",
+   "C4A7E7"
+  ]
+ },
+ "catppuccin": {
+  "name": "Catppuccin",
+  "light": [
+   "EFF1F5",
+   "4C4F69",
+   "8839EF"
+  ],
+  "dark": [
+   "1E1E2E",
+   "CDD6F4",
+   "CBA6F7"
+  ]
+ },
+ "nord": {
+  "name": "Nord",
+  "light": [
+   "ECEFF4",
+   "2E3440",
+   "5E81AC"
+  ],
+  "dark": [
+   "2E3440",
+   "ECEFF4",
+   "88C0D0"
+  ]
+ },
+ "tokyo-night": {
+  "name": "TokyoNight",
+  "light": [
+   "D5D6DB",
+   "343B58",
+   "34548A"
+  ],
+  "dark": [
+   "1A1B26",
+   "C0CAF5",
+   "7AA2F7"
+  ]
+ },
+ "gruvbox": {
+  "name": "Gruvbox",
+  "light": [
+   "FBF1C7",
+   "3C3836",
+   "B57614"
+  ],
+  "dark": [
+   "282828",
+   "EBDBB2",
+   "FABD2F"
+  ]
+ },
+ "rose-pine": {
+  "name": "RosePine",
+  "light": [
+   "FAF4ED",
+   "575279",
+   "907AA9"
+  ],
+  "dark": [
+   "191724",
+   "E0DEF4",
+   "C4A7E7"
+  ]
+ },
+ "one-dark": {
+  "name": "OneDark",
+  "light": [
+   "FAFAFA",
+   "383A42",
+   "4078F2"
+  ],
+  "dark": [
+   "282C34",
+   "ABB2BF",
+   "61AFEF"
+  ]
+ },
+ "everforest": {
+  "name": "Everforest",
+  "light": [
+   "FDF6E3",
+   "5C6A72",
+   "8DA101"
+  ],
+  "dark": [
+   "2D353B",
+   "D3C6AA",
+   "A7C080"
+  ]
+ },
+ "kanagawa": {
+  "name": "Kanagawa",
+  "light": [
+   "F2ECBC",
+   "54546D",
+   "4D699B"
+  ],
+  "dark": [
+   "1F1F28",
+   "DCD7BA",
+   "7E9CD8"
+  ]
+ },
+ "flexoki": {
+  "name": "Flexoki",
+  "light": [
+   "FFFCF0",
+   "282726",
+   "BC5215"
+  ],
+  "dark": [
+   "100F0F",
+   "CECDC3",
+   "D0A215"
+  ]
+ },
+ "ayu": {
+  "name": "Ayu",
+  "light": [
+   "FAFAFA",
+   "5C6166",
+   "FF9940"
+  ],
+  "dark": [
+   "0B0E14",
+   "BFBDB6",
+   "E6B450"
+  ]
+ },
+ "solarized": {
+  "name": "Solarized",
+  "light": [
+   "FDF6E3",
+   "586E75",
+   "268BD2"
+  ],
+  "dark": [
+   "002B36",
+   "839496",
+   "2AA198"
+  ]
+ },
+ "material": {
+  "name": "Material",
+  "light": [
+   "FAFAFA",
+   "212121",
+   "009688"
+  ],
+  "dark": [
+   "212121",
+   "EEFFFF",
+   "80CBC4"
+  ]
+ },
+ "github": {
+  "name": "Github",
+  "light": [
+   "FFFFFF",
+   "1F2328",
+   "0969DA"
+  ],
+  "dark": [
+   "0D1117",
+   "E6EDF3",
+   "2F81F7"
+  ]
+ },
+ "nightfox": {
+  "name": "Nightfox",
+  "light": [
+   "F4F2F1",
+   "575279",
+   "2848A9"
+  ],
+  "dark": [
+   "192330",
+   "CDCECF",
+   "719CD6"
+  ]
+ },
+ "graphite": {
+  "name": "Graphite",
+  "light": [
+   "F8F8F7",
+   "202020",
+   "333333"
+  ],
+  "dark": [
+   "151515",
+   "ECECEC",
+   "DEDEDE"
+  ]
+ },
+ "carbon": {
+  "name": "Carbon",
+  "light": [
+   "F6F6F6",
+   "262626",
+   "C2410C"
+  ],
+  "dark": [
+   "161616",
+   "F5F5F5",
+   "FF6B35"
+  ]
+ },
+ "metal": {
+  "name": "Metal",
+  "light": [
+   "EEF1F4",
+   "303942",
+   "526D82"
+  ],
+  "dark": [
+   "14181C",
+   "E0E5EA",
+   "B0CDDF"
+  ]
+ },
+ "iceberg": {
+  "name": "Iceberg",
+  "light": [
+   "E8E9EC",
+   "33374C",
+   "4C66A6"
+  ],
+  "dark": [
+   "161821",
+   "C6C8D1",
+   "84A0C6"
+  ]
+ },
+ "notion": {
+  "name": "Notion",
+  "light": [
+   "FBFAF8",
+   "37352F",
+   "77756F"
+  ],
+  "dark": [
+   "191919",
+   "D8D7D4",
+   "B7B5B0"
+  ]
+ },
+ "craft": {
+  "name": "Craft",
+  "light": [
+   "F8F8F6",
+   "292A2D",
+   "537D74"
+  ],
+  "dark": [
+   "202124",
+   "E8E8E5",
+   "92B4A9"
+  ]
+ },
+ "bear": {
+  "name": "Bear",
+  "light": [
+   "FFFEFA",
+   "272521",
+   "C4473A"
+  ],
+  "dark": [
+   "1B1B1B",
+   "E8E5DF",
+   "E66B5F"
+  ]
+ },
+ "capacities": {
+  "name": "Capacities",
+  "light": [
+   "F7F7FA",
+   "30313C",
+   "6258B6"
+  ],
+  "dark": [
+   "20212A",
+   "D9D9E2",
+   "AAA2F5"
+  ]
+ },
+ "anytype": {
+  "name": "Anytype",
+  "light": [
+   "FFFFFF",
+   "262626",
+   "555555"
+  ],
+  "dark": [
+   "161616",
+   "EDEDED",
+   "B7B7B7"
+  ]
+ },
+ "ardoise": {
+  "name": "Ardoise",
+  "light": [
+   "EEF0F2",
+   "2F3740",
+   "8C5F1F"
+  ],
+  "dark": [
+   "2D343D",
+   "E2DED6",
+   "DBB57C"
+  ]
+ },
+ "notesnook": {
+  "name": "Notesnook",
+  "light": [
+   "F8FAFC",
+   "1E293B",
+   "4F46E5"
+  ],
+  "dark": [
+   "121A2B",
+   "DBE4F0",
+   "818CF8"
+  ]
+ },
+ "heptabase": {
+  "name": "Heptabase",
+  "light": [
+   "F6F7F9",
+   "30343B",
+   "C66A32"
+  ],
+  "dark": [
+   "171A21",
+   "E5E8EF",
+   "F0A357"
+  ]
+ },
+ "logseq": {
+  "name": "Logseq",
+  "light": [
+   "F4F7F8",
+   "27363B",
+   "128C91"
+  ],
+  "dark": [
+   "1B2428",
+   "DBE8E8",
+   "54C8CB"
+  ]
+ },
+ "reham-amber": {
+  "name": "RehamAmber",
+  "light": [
+   "EBEBEB",
+   "3A3830",
+   "8B612C"
+  ],
+  "dark": [
+   "000000",
+   "F2E8C8",
+   "E8A24A"
+  ]
+ },
+ "reham-aubergine": {
+  "name": "RehamAubergine",
+  "light": [
+   "EBEBEB",
+   "37353A",
+   "645386"
+  ],
+  "dark": [
+   "000000",
+   "E6DEF0",
+   "A78BE0"
+  ]
+ },
+ "reham-dawn": {
+  "name": "RehamDawn",
+  "light": [
+   "ECECEC",
+   "383632",
+   "826540"
+  ],
+  "dark": [
+   "12100C",
+   "E9E0D0",
+   "D9A96B"
+  ]
+ },
+ "reham-dracula": {
+  "name": "RehamDracula",
+  "light": [
+   "EBEBEB",
+   "373739",
+   "715895"
+  ],
+  "dark": [
+   "000000",
+   "E6E6EE",
+   "BD93F9"
+  ]
+ },
+ "reham-ember": {
+  "name": "RehamEmber",
+  "light": [
+   "ECECEC",
+   "383536",
+   "825656"
+  ],
+  "dark": [
+   "120F11",
+   "E9DDDF",
+   "D9908F"
+  ]
+ },
+ "reham-forest": {
+  "name": "RehamForest",
+  "light": [
+   "ECECEC",
+   "353836",
+   "56735F"
+  ],
+  "dark": [
+   "0E1311",
+   "DCE8E1",
+   "90BF9E"
+  ]
+ },
+ "reham-graphite": {
+  "name": "RehamGraphite",
+  "light": [
+   "EBEBEB",
+   "363637",
+   "4C7777"
+  ],
+  "dark": [
+   "000000",
+   "E0E3E7",
+   "7FC7C7"
+  ]
+ },
+ "reham-ink": {
+  "name": "RehamInk",
+  "light": [
+   "EBEBEB",
+   "3A3A3A",
+   "86734B"
+  ],
+  "dark": [
+   "000000",
+   "F0F0F2",
+   "E0C07D"
+  ]
+ },
+ "reham-matcha": {
+  "name": "RehamMatcha",
+  "light": [
+   "EBEBEB",
+   "363833",
+   "5A6E37"
+  ],
+  "dark": [
+   "000000",
+   "DFE8D3",
+   "96B75C"
+  ]
+ },
+ "reham-mint": {
+  "name": "RehamMint",
+  "light": [
+   "EBEBEB",
+   "363839",
+   "4B7F76"
+  ],
+  "dark": [
+   "000000",
+   "DFE8EC",
+   "7DD3C5"
+  ]
+ },
+ "reham-mist": {
+  "name": "RehamMist",
+  "light": [
+   "ECECEC",
+   "383838",
+   "7F6E54"
+  ],
+  "dark": [
+   "0F0F0F",
+   "E9E9E9",
+   "D4B88C"
+  ]
+ },
+ "reham-nord": {
+  "name": "RehamNord",
+  "light": [
+   "EBEBEB",
+   "343538",
+   "52737D"
+  ],
+  "dark": [
+   "000000",
+   "D8DEE9",
+   "88C0D0"
+  ]
+ },
+ "reham-obsidian": {
+  "name": "RehamObsidian",
+  "light": [
+   "EBEBEB",
+   "383634",
+   "826A41"
+  ],
+  "dark": [
+   "000000",
+   "E8E3D9",
+   "D9B06C"
+  ]
+ },
+ "reham-ocean": {
+  "name": "RehamOcean",
+  "light": [
+   "EBECED",
+   "35373A",
+   "406B82"
+  ],
+  "dark": [
+   "0A1018",
+   "DDE7F0",
+   "6BB3D9"
+  ]
+ },
+ "reham-peach": {
+  "name": "RehamPeach",
+  "light": [
+   "EBEBEB",
+   "393630",
+   "90653E"
+  ],
+  "dark": [
+   "000000",
+   "EFDFC8",
+   "F0A868"
+  ]
+ },
+ "reham-quantum": {
+  "name": "RehamQuantum",
+  "light": [
+   "EBEBEB",
+   "363637",
+   "3A698F"
+  ],
+  "dark": [
+   "000000",
+   "E2E2E6",
+   "61AFEF"
+  ]
+ },
+ "reham-ruby": {
+  "name": "RehamRuby",
+  "light": [
+   "EBEBEB",
+   "383535",
+   "863341"
+  ],
+  "dark": [
+   "000000",
+   "E9DCDE",
+   "E0556D"
+  ]
+ },
+ "reham-sakura": {
+  "name": "RehamSakura",
+  "light": [
+   "EBEBEB",
+   "3A3637",
+   "895C6A"
+  ],
+  "dark": [
+   "000000",
+   "F0DFE4",
+   "E59AB0"
+  ]
+ },
+ "reham-solarized": {
+  "name": "RehamSolarized",
+  "light": [
+   "EBEBEB",
+   "232727",
+   "19615B"
+  ],
+  "dark": [
+   "000000",
+   "93A1A1",
+   "2AA198"
+  ]
+ },
+ "reham-synth": {
+  "name": "RehamSynth",
+  "light": [
+   "EBEBEB",
+   "38353A",
+   "994277"
+  ],
+  "dark": [
+   "000000",
+   "E8DEF2",
+   "FF6EC7"
+  ]
+ },
+ "reham-teal": {
+  "name": "RehamTeal",
+  "light": [
+   "EBEBEB",
+   "313534",
+   "1C7A6D"
+  ],
+  "dark": [
+   "000000",
+   "CBDED9",
+   "2ECCB5"
+  ]
+ },
+ "reham-violet": {
+  "name": "RehamViolet",
+  "light": [
+   "ECECEC",
+   "36363A",
+   "675E91"
+  ],
+  "dark": [
+   "0F0E16",
+   "E3DFF0",
+   "AB9DF2"
+  ]
+ },
+ "reham-void": {
+  "name": "RehamVoid",
+  "light": [
+   "EBEBEB",
+   "333436",
+   "496194"
+  ],
+  "dark": [
+   "000000",
+   "D4D8E3",
+   "7AA2F7"
+  ]
+ },
+ "blush-osyx": {
+  "name": "BlushOsyx",
+  "light": [
+   "ECEBEB",
+   "302324",
+   "6F4346"
+  ],
+  "dark": [
+   "12080A",
+   "CA9395",
+   "B97074"
+  ]
+ },
+ "malachite-osyx": {
+  "name": "MalachiteOsyx",
+  "light": [
+   "EBECEC",
+   "223432",
+   "014541"
+  ],
+  "dark": [
+   "00140E",
+   "8ED7CF",
+   "01736C"
+  ]
+ },
+ "sakura-osyx": {
+  "name": "SakuraOsyx",
+  "light": [
+   "EBECED",
+   "3C3437",
+   "864D5B"
+  ],
+  "dark": [
+   "080E18",
+   "FCD8E4",
+   "E08098"
+  ]
+ },
+ "cendre": {
+  "name": "Cendre",
+  "light": [
+   "F2EDE7",
+   "332820",
+   "A94F2F"
+  ],
+  "dark": [
+   "171311",
+   "E6D5C2",
+   "EA9875"
+  ]
+ },
+ "paper-white": {
+  "name": "PaperWhite",
+  "light": [
+   "FFFFFF",
+   "202124",
+   "245D90"
+  ],
+  "dark": [
+   "1C1E20",
+   "EAE7E2",
+   "9CBEEA"
+  ]
+ },
+ "ivory": {
+  "name": "Ivory",
+  "light": [
+   "FFFCF2",
+   "393329",
+   "815B31"
+  ],
+  "dark": [
+   "24211C",
+   "EFE6D3",
+   "D5AD70"
+  ]
+ },
+ "parchment": {
+  "name": "Parchment",
+  "light": [
+   "F2E7D1",
+   "42382B",
+   "74512F"
+  ],
+  "dark": [
+   "29241C",
+   "E7D5B6",
+   "D6AA6C"
+  ]
+ },
+ "sepia": {
+  "name": "Sepia",
+  "light": [
+   "E9DBC0",
+   "493727",
+   "80532E"
+  ],
+  "dark": [
+   "2C241D",
+   "E0CAAC",
+   "D0A16F"
+  ]
+ },
+ "dark-paper": {
+  "name": "DarkPaper",
+  "light": [
+   "E5E2DC",
+   "333531",
+   "496454"
+  ],
+  "dark": [
+   "171A19",
+   "DCDED7",
+   "A1C2A4"
+  ]
+ }
+}

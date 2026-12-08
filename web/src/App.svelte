@@ -8,6 +8,10 @@
   import { attachments } from './attachments';
   import { fileKind, fileMime } from './file-kind';
   import { generatedTitle, type Note } from './notes';
+  import { DictationController } from './speech/dictation';
+  import { WaveformMeter } from './speech/waveform';
+  import { applyTheme } from './theme';
+  import type { Word } from './transcription';
 
   let notes: Note[] = [];
   let active: Note | null = null;
@@ -16,43 +20,69 @@
   let error = '';
   let settings = false;
   let theme: 'system' | 'light' | 'dark' = 'system';
+  let palette = 'metal';
   let saveState: 'saving' | 'saved' | 'error' = 'saved';
   let saveQueue = Promise.resolve();
   let saveRevision = 0;
   let importKind: 'image' | 'audio' = 'image';
   let importInput: HTMLInputElement;
-  let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void } | null = null;
+  let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
 
   let recording = false;
   let paused = false;
+  let finishing = false;
+  let cancelling = false;
   let seconds = 0;
-  let recorder: MediaRecorder | undefined;
-  let stream: MediaStream | undefined;
-  let chunks: Blob[] = [];
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let dictation: DictationController | undefined;
+  let meter: WaveformMeter | undefined;
+  let dictError = '';
+  let dictLanguage: string | null = null;
+  let committedText = '';
   let recoveryUrl = '';
   let attachmentUrl = '';
   let attachmentKey = '';
   let attachmentVersion = 0;
 
+  // Слова коммитов приходят порциями; правило склейки — как в transcriptWords.
+  function appendWords(base: string, words: Word[]): string {
+    let result = base;
+    for (const word of words) {
+      if (!word.text) continue;
+      if (word.text.startsWith('\n')) result += word.text;
+      else result += (result && !result.endsWith('\n') && !word.join ? ' ' : '') + word.text;
+    }
+    return result;
+  }
+
   function setTheme(value: 'system' | 'light' | 'dark') {
     theme = value;
-    document.documentElement.dataset.theme = value;
     try { localStorage.setItem('speech-notes-theme', value); } catch { error = 'Не удалось сохранить настройку темы.'; }
+    applyTheme(palette, theme);
+  }
+  function setPalette(id: string) {
+    palette = id;
+    try { localStorage.setItem('speech-notes-palette', id); } catch { error = 'Не удалось сохранить настройку палитры.'; }
+    applyTheme(palette, theme);
   }
   onMount(() => {
     try {
       const saved = localStorage.getItem('speech-notes-theme');
-      if (saved === 'system' || saved === 'light' || saved === 'dark') { theme = saved; document.documentElement.dataset.theme = saved; }
+      if (saved === 'system' || saved === 'light' || saved === 'dark') theme = saved;
+      const savedPalette = localStorage.getItem('speech-notes-palette');
+      if (savedPalette) palette = savedPalette;
     } catch {}
+    applyTheme(palette, theme);
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    const onSystemChange = () => { if (theme === 'system') applyTheme(palette, theme); };
+    media.addEventListener?.('change', onSystemChange);
     void (async () => {
       try { notes = await db.notes.toArray(); navigator.storage?.persist?.().catch(() => {}); }
       catch { error = 'Не удалось открыть локальное хранилище.'; }
     })();
+    void checkDrafts();
     return () => {
+      media.removeEventListener?.('change', onSystemChange);
       attachmentVersion++;
-      stream?.getTracks().forEach((track) => track.stop());
-      if (timer) clearInterval(timer);
       if (attachmentUrl) URL.revokeObjectURL(attachmentUrl);
       if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
     };
@@ -140,42 +170,54 @@
 
   async function startRecording() {
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      chunks = [];
-      recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      recorder.onstop = async () => {
-        const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
-        try {
-          const attachment = await attachments.put(blob, 'recording');
-          const note: Note = { id: crypto.randomUUID(), title: 'Аудиозапись', text: '', updatedAt: Date.now(), pinned: false, attachment };
-          active = note;
-          if (!(await save(note))) throw new Error('Note could not be saved');
-          error = 'Заметка сохранена';
-        } catch {
-          if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
-          recoveryUrl = URL.createObjectURL(blob);
-          error = 'Не удалось сохранить аудиозапись. Скачайте её, прежде чем закрыть страницу.';
-        } finally { stream?.getTracks().forEach((track) => track.stop()); }
-      };
-      recorder.start();
-      recording = true; paused = false; seconds = 0; settings = false; creating = false;
-      timer = setInterval(() => { if (!paused) seconds++; }, 1000);
-    } catch { error = 'Не удалось начать запись. Проверьте доступ к микрофону и настройки браузера.'; }
+      dictation = new DictationController();
+      meter = new WaveformMeter();
+      dictError = '';
+      dictLanguage = null;
+      committedText = '';
+      seconds = 0;
+      recording = true; paused = false; finishing = false; cancelling = false;
+      settings = false; creating = false;
+      await dictation.start({
+        level: (rms) => { if (meter && !paused && !finishing && !cancelling) meter.push(rms, performance.now()); },
+        speech: (value) => (seconds = value),
+        commit: (newWords) => (committedText = appendWords(committedText, newWords)),
+        language: (code) => (dictLanguage = code),
+        error: (message) => (dictError = message),
+      });
+    } catch (reason) {
+      recording = false;
+      dictation = undefined;
+      error = reason instanceof Error && reason.message === 'Нет доступа к микрофону'
+        ? 'Нет доступа к микрофону'
+        : 'Не удалось начать запись. Проверьте доступ к микрофону и настройки браузера.';
+    }
   }
   function pauseRecording() {
-    if (!recorder) return;
-    if (paused) recorder.resume();
-    else recorder.pause();
+    if (!dictation || finishing || cancelling) return;
+    if (paused) dictation.resume();
+    else dictation.pause();
     paused = !paused;
   }
-  function saveRecording() {
-    if (!recorder) return;
-    recording = false;
-    recorder.stop();
-    if (timer) clearInterval(timer);
-    paused = false;
+  async function saveRecording() {
+    if (!dictation || finishing) return;
+    finishing = true;
+    const result = await dictation.stop();
+    dictation = undefined;
+    recording = false; finishing = false; paused = false;
+    if (!result.blob.size) { error = 'Не удалось сохранить аудиозапись. Проверьте доступное место.'; return; }
+    try {
+      const attachment = await attachments.put(result.blob, 'recording');
+      const note: Note = { id: crypto.randomUUID(), title: '', text: result.transcript, updatedAt: Date.now(), pinned: false, attachment };
+      active = note;
+      await save(note);
+      error = 'Заметка сохранена';
+    } catch (reason) {
+      console.error('save-recording failed', reason);
+      if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
+      recoveryUrl = URL.createObjectURL(result.blob);
+      error = 'Не удалось сохранить аудиозапись. Скачайте её, прежде чем закрыть страницу.';
+    }
   }
   function cancelRecording() {
     dialog = {
@@ -184,13 +226,40 @@
       confirm: 'Отменить',
       danger: true,
       run: () => {
-        recorder?.stop();
-        chunks = [];
-        recording = false; paused = false;
-        if (timer) clearInterval(timer);
-        stream?.getTracks().forEach((track) => track.stop());
+        void (async () => {
+          cancelling = true;
+          await dictation?.cancel();
+          dictation = undefined;
+          recording = false; cancelling = false; paused = false;
+        })();
       },
     };
+  }
+  async function checkDrafts() {
+    try {
+      const drafts = await DictationController.restoreDrafts();
+      if (!drafts.length) return;
+      const draft = drafts[0];
+      const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: 'long', timeStyle: 'short' }).format(draft.startedAt);
+      dialog = {
+        title: 'Восстановить диктовку?',
+        text: `Незавершённая запись от ${when}. Она будет сохранена как заметка с аудио.`,
+        confirm: 'Восстановить',
+        danger: false,
+        run: () => {
+          void (async () => {
+            try {
+              const attachment = await attachments.put(draft.blob, 'recording');
+              const note: Note = { id: crypto.randomUUID(), title: '', text: '', updatedAt: Date.now(), pinned: false, attachment };
+              active = note;
+              await save(note);
+              await DictationController.discardDraft(draft.id);
+            } catch { error = 'Не удалось восстановить запись. Проверьте доступное место.'; }
+          })();
+        },
+        onDismiss: () => { void DictationController.discardDraft(draft.id); },
+      };
+    } catch { /* проверки черновиков не блокируют запуск */ }
   }
 
   function handleDrop(event: DragEvent) {
@@ -241,9 +310,23 @@
   </aside>
   <main class="workspace" class:mobile-hidden={!active && !recording && !settings}>
     {#if settings}
-      <SettingsScreen theme={theme} onBack={() => (settings = false)} onTheme={setTheme} />
+      <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} />
     {:else if recording}
-      <RecordingScreen {seconds} {paused} onCancel={cancelRecording} onPause={pauseRecording} onSave={saveRecording} />
+      <RecordingScreen
+        {seconds}
+        {paused}
+        {finishing}
+        {cancelling}
+        language={dictLanguage}
+        {committedText}
+        partialText=""
+        error={dictError}
+        meter={meter || new WaveformMeter()}
+        onCancel={cancelRecording}
+        onPause={pauseRecording}
+        onSave={() => void saveRecording()}
+        onCopy={() => (error = 'Транскрипция скопирована')}
+      />
     {:else if active}
       <EditorScreen
         note={active}
@@ -263,12 +346,12 @@
 
 {#if dialog}
   <!-- svelte-ignore a11y_no_static_element_interactions: закрываем диалог кликом по подложке -->
-  <div class="dialog-scrim" on:click|self={() => (dialog = null)}>
+  <div class="dialog-scrim" on:click|self={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-label={dialog.title}>
       <h2>{dialog.title}</h2>
       <p>{dialog.text}</p>
       <div class="dialog-actions">
-        <button on:click={() => (dialog = null)}>Отмена</button>
+        <button on:click={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>Отмена</button>
         <button class:danger={dialog?.danger} on:click={() => { const run = dialog?.run; if (run) { dialog = null; run(); } }}>{dialog?.confirm}</button>
       </div>
     </div>
@@ -276,7 +359,7 @@
 {/if}
 
 {#if error || recoveryUrl}
-  <div class="snackbar" role="alert">
+  <div class="snackbar" class:snackbar-editor={!!active && !recording && !settings} role="alert">
     <span>{error || 'Аудиозапись не сохранена'}</span>
     {#if recoveryUrl}<a href={recoveryUrl} download="SpeechNotes-recording.webm">Скачать</a>
     {:else}<button on:click={() => (error = '')}>Закрыть</button>{/if}
