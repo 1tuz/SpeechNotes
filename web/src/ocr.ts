@@ -22,6 +22,12 @@ async function getAsset(asset: typeof assets[number]): Promise<Blob> {
   if (saved) await attachments.remove(saved.ref).catch(() => {});
   return blob;
 }
+// Предзагрузка комплекта PP-OCRv5 из менеджера моделей.
+export async function preloadOcr(status: (text: string) => void): Promise<void> {
+  status('Загрузка моделей распознавания текста…');
+  await Promise.all(assets.map((asset) => getAsset(asset)));
+  status('Готово');
+}
 export async function recognizeImage(image: Blob, status: (text: string) => void): Promise<string> {
   status('Загрузка моделей распознавания текста…');
   const [det, rec] = await Promise.all(assets.map(getAsset));

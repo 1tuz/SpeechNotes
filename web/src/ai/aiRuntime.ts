@@ -3,6 +3,9 @@
 import { AI_OPERATIONS, RETRY_REMINDER, splitIntoChunks, type AiOperationId } from './operations';
 import { cleanOutput, cleanTitle, rejectionReason } from './validator';
 
+// Признак установленной AI-модели для менеджера моделей (веса в Cache API).
+export const AI_MODEL_FLAG = 'speechnotes-ai-model';
+
 export type AiProgress = { stage: string; percent: number | null; chunksDone?: number; chunksTotal?: number };
 
 type Pending = { resolve: (text: string) => void; reject: (reason: Error) => void };
@@ -20,7 +23,11 @@ class AiRuntime {
     const worker = new Worker(new URL('./gemma.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
       if (data.type === 'progress') { this.progress?.({ stage: data.stage, percent: data.percent }); return; }
-      if (data.type === 'ready' || data.type === 'unloaded') return;
+      if (data.type === 'ready') {
+        try { if (data.dtype) localStorage.setItem(AI_MODEL_FLAG, data.dtype); } catch { /* признак необязателен */ }
+        return;
+      }
+      if (data.type === 'unloaded') return;
       const pending = this.pending.get(data.id);
       if (!pending) return;
       this.pending.delete(data.id);
@@ -59,7 +66,8 @@ class AiRuntime {
 
   async preload(onProgress?: (update: AiProgress) => void): Promise<void> {
     this.progress = onProgress;
-    await this.post({ type: 'load' });
+    const device = await this.post<{ device: string; dtype: string }>({ type: 'load' });
+    try { localStorage.setItem(AI_MODEL_FLAG, device.dtype || 'q4'); } catch { /* признак не сохранится — веса остаются в Cache API */ }
     this.scheduleIdleUnload();
   }
 
@@ -158,3 +166,7 @@ export function dedupeChecklistLines(text: string): string {
 }
 
 export const aiRuntime = new AiRuntime();
+
+export function preloadGemini(onProgress?: (update: AiProgress) => void): Promise<void> {
+  return aiRuntime.preload(onProgress);
+}

@@ -4,6 +4,7 @@
   import EditorScreen from './screens/EditorScreen.svelte';
   import RecordingScreen from './screens/RecordingScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
+  import ModelsScreen from './screens/ModelsScreen.svelte';
   import { db } from './db';
   import { attachments } from './attachments';
   import { fileKind, fileMime } from './file-kind';
@@ -19,6 +20,7 @@
   let creating = false;
   let error = '';
   let settings = false;
+  let settingsView: 'main' | 'models' = 'main';
   let theme: 'system' | 'light' | 'dark' = 'system';
   let palette = 'metal';
   let saveState: 'saving' | 'saved' | 'error' = 'saved';
@@ -26,6 +28,7 @@
   let saveRevision = 0;
   let importKind: 'image' | 'audio' = 'image';
   let importInput: HTMLInputElement;
+  let captureInput: HTMLInputElement;
   let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
   let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -309,6 +312,7 @@
       onOpen={(note) => { active = note; settings = false; creating = false; }}
       onDictate={() => { creating = false; void startRecording(); }}
       onWrite={() => { creating = false; void create(); }}
+      onCapture={() => { creating = false; captureInput.click(); }}
       onImportImage={() => { creating = false; openImport('image'); }}
       onImportAudio={() => { creating = false; openImport('audio'); }}
       onTogglePin={togglePin}
@@ -320,7 +324,11 @@
   </aside>
   <main class="workspace" class:mobile-hidden={!active && !recording && !settings}>
     {#if settings}
-      <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} />
+      {#if settingsView === 'models'}
+        <ModelsScreen onBack={() => (settingsView = 'main')} />
+      {:else}
+        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} />
+      {/if}
     {:else if recording}
       <RecordingScreen
         {seconds}
@@ -379,6 +387,16 @@
 <input
   bind:this={importInput}
   type="file"
+  hidden
+  on:change={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
+/>
+
+<!-- Камера на мобильных: системныйcapture-режим открывает приложение камеры. -->
+<input
+  bind:this={captureInput}
+  type="file"
+  accept="image/*"
+  capture="environment"
   hidden
   on:change={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
 />

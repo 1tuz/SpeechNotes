@@ -9,7 +9,7 @@ const MODEL_ID = 'onnx-community/gemma-3-270m-it-ONNX';
 const MODEL_REVISION = '2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0';
 
 let generator: Awaited<ReturnType<typeof pipeline>> | undefined;
-let loadingPromise: Promise<string> | undefined;
+let loadingPromise: Promise<{ device: string; dtype: string }> | undefined;
 
 async function detectWebGpu(): Promise<boolean> {
   if (!('gpu' in navigator)) return false;
@@ -19,8 +19,8 @@ async function detectWebGpu(): Promise<boolean> {
   } catch { return false; }
 }
 
-async function load(onProgress: (stage: string, percent: number | null) => void): Promise<string> {
-  if (generator) return 'ready';
+async function load(onProgress: (stage: string, percent: number | null) => void): Promise<{ device: string; dtype: string }> {
+  if (generator) return { device: 'cached', dtype: lastDtype };
   if (!loadingPromise) {
     loadingPromise = (async () => {
       const device = await detectWebGpu() ? 'webgpu' : 'wasm';
@@ -38,13 +38,15 @@ async function load(onProgress: (stage: string, percent: number | null) => void)
           }
         },
       });
-      return device;
+      lastDtype = dtype;
+      return { device, dtype };
     })();
     try { return await loadingPromise; }
     catch (error) { loadingPromise = undefined; generator = undefined; throw error; }
   }
   return loadingPromise;
 }
+let lastDtype = 'q4';
 
 type RunRequest = {
   id: number;
@@ -55,11 +57,12 @@ type RunRequest = {
 onmessage = async ({ data }: { data: RunRequest & { type: 'load' | 'run' | 'unload' } }) => {
   try {
     if (data.type === 'load') {
-      const device = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
-      postMessage({ type: 'ready', device });
+      const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
+      postMessage({ type: 'ready', device, dtype });
     } else if (data.type === 'run') {
       const request = data as RunRequest;
-      await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
+      const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
+      postMessage({ type: 'ready', device, dtype });
       const output = await (generator as any)(request.messages, {
         do_sample: false,
         max_new_tokens: request.maxNewTokens,

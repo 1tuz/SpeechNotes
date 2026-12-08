@@ -1,15 +1,28 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Icon from '../Icon.svelte';
   import { paletteList, palettePreview } from '../theme';
+  import { modelCards, formatBytes, type ModelCard } from '../models/registry';
 
   export let theme: 'system' | 'light' | 'dark' = 'system';
   export let palette = 'metal';
   export let onBack: () => void = () => {};
   export let onTheme: (value: 'system' | 'light' | 'dark') => void = () => {};
   export let onPalette: (id: string) => void = () => {};
+  export let onModels: () => void = () => {};
 
   const currentName = () => paletteList.find((item) => item.id === palette)?.name ?? palette;
   $: paletteName = currentName();
+  let modelsSummary: { installed: number; total: number; bytes: number } | null = null;
+  onMount(() => {
+    void modelCards().then((cards: ModelCard[]) => {
+      modelsSummary = {
+        installed: cards.filter((card) => card.installed).length,
+        total: cards.length,
+        bytes: cards.reduce((sum, card) => sum + (card.installed && card.bytes ? card.bytes : 0), 0),
+      };
+    });
+  });
 </script>
 
 <header class="editor-top">
@@ -37,5 +50,16 @@
         </button>
       {/each}
     </div>
+  </div>
+  <h2>Локальные модели</h2>
+  <div class="settings-card models-row-card">
+    <button class="models-row" on:click={onModels}>
+      <span class="model-icon models-row-icon"><Icon name="memory" /></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Модели</span>
+        <span class="models-row-sub">{modelsSummary ? (modelsSummary.installed === modelsSummary.total ? 'Все модели установлены' : `${modelsSummary.installed} из ${modelsSummary.total} установлены`) + (modelsSummary.bytes ? ` · ${formatBytes(modelsSummary.bytes)}` : '') : 'Проверка состояния…'}</span>
+      </span>
+      <Icon name="expand_more" />
+    </button>
   </div>
 </section>

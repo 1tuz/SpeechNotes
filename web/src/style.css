@@ -258,6 +258,36 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .palette-accent { width: 14px; height: 14px; border-radius: 50%; display: block }
 .palette-name { font-size: 13px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 
+/* --- Менеджер моделей --- */
+:root { --models-speech: #3b6480; --models-ai: #665982; --models-ocr: #8c7434 }
+:root[data-theme='dark'] { --models-speech: #a3c4db; --models-ai: #c6b4df; --models-ocr: #d3bc8d }
+.models-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; padding: 4px; border-radius: 12px; text-align: left; cursor: pointer; min-height: 52px }
+.models-row:hover { background: #0000000d }
+.models-row > svg:last-child { width: 20px; height: 20px; color: var(--muted); transform: rotate(-90deg); margin-left: auto }
+.models-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.models-row-title { font-size: 16px; line-height: 24px; font-weight: 500 }
+.models-row-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.models-row-icon { background: color-mix(in srgb, var(--models-ai) 14%, transparent) }
+.model-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px }
+.model-card-head { display: flex; align-items: center; gap: 12px }
+.model-card-title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0 }
+.model-title { font-size: 16px; line-height: 24px; font-weight: 500 }
+.model-category { font-size: 12px; line-height: 16px; color: var(--muted) }
+.model-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none }
+.model-icon svg { width: 24px; height: 24px; color: var(--text) }
+.model-menu { position: relative }
+.model-menu .popup { top: 44px; right: 0 }
+.model-status { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--success) }
+.model-status svg { width: 18px; height: 18px; flex: none }
+.model-status .model-status-text { color: var(--muted) }
+.model-download { min-height: 44px }
+.models-summary { margin-bottom: 12px }
+.models-chart { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden }
+.models-chart-segment { height: 100% }
+.models-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px }
+.models-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted) }
+.models-legend-item i { width: 8px; height: 8px; border-radius: 50%; display: inline-block }
+
 /* --- Диалоги и снекбар --- */
 .dialog-scrim { position: fixed; inset: 0; z-index: 20; background: #00000073; display: grid; place-items: center; padding: 24px }
 .dialog { background: var(--container); border-radius: 28px; padding: 24px; max-width: 340px; width: 100% }

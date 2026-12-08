@@ -16,7 +16,12 @@ export function cleanOutput(raw: string): string {
 
 export function cleanTitle(raw: string): string {
   let title = cleanOutput(raw).split('\n').map((line) => line.trim()).find((line) => line.length > 0) || '';
-  title = title.replace(listMarkers, '').replace(/^["«'\"„\s]+|["»'\"“.\s]+$/g, '').trim();
+  title = title
+    .replace(listMarkers, '')
+    .replace(/^\[([ xX])\]\s*/, '')
+    .replace(/^[☐☑●■◦•\-*]+\s*/, '')
+    .replace(/^["«'\"„\s]+|["»'\"“.\s]+$/g, '')
+    .trim();
   const words = title.split(/\s+/).filter(Boolean);
   if (words.length > 7) title = words.slice(0, 7).join(' ');
   if (title.length > 80) title = title.slice(0, 80).replace(/\s+\S*$/, '').trim();

@@ -14,6 +14,7 @@
   export let onWrite: () => void = () => {};
   export let onImportImage: () => void = () => {};
   export let onImportAudio: () => void = () => {};
+  export let onCapture: () => void = () => {};
   export let onTogglePin: (note: Note) => void = () => {};
   export let onShare: (note: Note) => void = () => {};
   export let onExport: (note: Note) => void = () => {};
@@ -70,6 +71,7 @@
   <div class="create-menu">
     {#if dictateAvailable}<button class="create-record" on:click={onDictate}><Icon name="mic" /><span>Диктовать</span></button>{/if}
     <button on:click={onWrite}><Icon name="edit_square" /><span>Написать</span></button>
+    <button on:click={onCapture}><Icon name="photo_camera" /><span>Сделать снимок</span></button>
     <button on:click={onImportImage}><Icon name="document_scanner" /><span>Из изображения</span></button>
     <button on:click={onImportAudio}><Icon name="audio_file" /><span>Из аудиофайла</span></button>
   </div>
