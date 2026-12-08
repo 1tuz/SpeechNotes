@@ -36,7 +36,12 @@ export async function recognizeImage(image: Blob, status: (text: string) => void
   try {
     const { PaddleOCR } = await import('@paddleocr/paddleocr-js');
     status('Подготовка распознавания текста…');
-    engine = await PaddleOCR.create({ worker: true, textDetectionModelName: 'PP-OCRv5_mobile_det', textDetectionModelAsset: {url: urls[0]}, textRecognitionModelName: 'cyrillic_PP-OCRv5_mobile_rec', textRecognitionModelAsset: {url: urls[1]}, ortOptions: {backend: 'wasm', numThreads: 1, wasmPaths: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/'} });
+    // ONNX Runtime загружается внутри OCR-worker'а, поэтому путь должен быть
+    // абсолютным. Файлы лежат в public/ocr/runtime — тот же комплект 1.24.3,
+    // что отдавал jsdelivr, но без стороннего CDN: расширения и сетевые сбои
+    // браузера больше не могут сломать запуск worker'а.
+    const wasmPaths = new URL(import.meta.env.BASE_URL + 'ocr/runtime/', document.baseURI).href;
+    engine = await PaddleOCR.create({ worker: true, textDetectionModelName: 'PP-OCRv5_mobile_det', textDetectionModelAsset: {url: urls[0]}, textRecognitionModelName: 'cyrillic_PP-OCRv5_mobile_rec', textRecognitionModelAsset: {url: urls[1]}, ortOptions: {backend: 'wasm', numThreads: 1, wasmPaths} });
     status('Распознавание текста…');
     const [result] = await engine.predict(image);
     return result.items.map(item => item.text.trim()).filter(Boolean).join('\n');

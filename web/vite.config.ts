@@ -15,6 +15,15 @@ export default defineConfig({
   plugins: [svelte(), VitePWA({
     registerType: 'prompt',
     manifest: { lang: 'ru', name: 'Speech Notes', short_name: 'Speech Notes', start_url: './', display: 'standalone', background_color: '#f7f9fa', theme_color: '#f7f9fa', icons: [{src:'icon-192.png', sizes:'192x192', type:'image/png'}] },
-    workbox: { globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'], globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm'], cleanupOutdatedCaches: true, runtimeCaching: [{ urlPattern: ({url}) => url.origin === self.location.origin && /\/assets\/(worker-entry-|dist-|ort-wasm-)/.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'ocr-runtime-v1' } }, { urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web@1\.24\.3\/dist\//, handler: 'CacheFirst', options: { cacheName: 'ocr-onnx-v1' } }] },
+    // Runtime-кэши OCR/ASR: имя v2 после отравления v1 у части браузеров —
+    // CacheFirst без проверки статуса закэшировал ошибочный ответ, и worker
+    // переставал запускаться (симптом «OCR worker failed»). cacheableResponse
+    // [200] не даёт кэшировать сбои, смена имени отбрасывает старый кэш.
+    // Файлы /ocr/runtime/ (ORT glue+binary для OCR) не должны перехватываться
+    // SW никаким маршрутом: в Firefox перехваченный динамический import()
+    // внутри worker'а падает («unexpected error») — они грузятся по сети с
+    // обычным HTTP-кэшем, поэтому .mjs не включён в globPatterns, а .wasm
+    // исключён из precache через globIgnores.
+    workbox: { globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'], globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm', '**/ocr/runtime/*.wasm'], cleanupOutdatedCaches: true, runtimeCaching: [{ urlPattern: ({url}) => url.origin === self.location.origin && /\/assets\/(worker-entry-|dist-|ort-wasm-)/.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'ocr-runtime-v2', cacheableResponse: { statuses: [200] } } }] },
   })],
 });
