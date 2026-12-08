@@ -60,6 +60,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .search input::placeholder { color: var(--muted); opacity: 0.8 }
 
 .list { overflow: auto; padding: 0 16px 140px; flex: 1 }
+.search-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px }
+.search-filters button { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--outline); border-radius: 10px; background: transparent; color: var(--text); font-size: 14px }
+.search-filters button.filter-selected { background: var(--selected); border-color: transparent }
 .note-card { position: relative; display: flex; background: var(--card); border-radius: 16px; margin-bottom: 12px; min-height: 88px }
 .note-card.selected { background: var(--selected) }
 .note-main { text-align: left; min-width: 0; flex: 1; padding: 12px 4px 12px 16px; border: 0; background: transparent; display: flex; flex-direction: column; gap: 6px }
@@ -138,6 +141,7 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   background-size: 12px 12px;
   border-color: var(--primary);
 }
+
 .md-editor .ProseMirror blockquote { border-left: 3px solid var(--primary); margin: 8px 0; padding: 2px 16px; color: var(--muted) }
 .md-editor .ProseMirror code { font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace; font-size: 14px; background: var(--high); border-radius: 6px; padding: 2px 6px }
 .md-editor .ProseMirror pre { background: var(--high); border-radius: 12px; padding: 12px 16px; overflow: auto }
@@ -452,4 +456,8 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .editor > .editor-ai:has(.ai-running), .editor > .editor-ai:has(.ai-review) { position: relative; top: auto; right: auto; z-index: auto; margin-inline: auto }
   .editor { border-radius: 0 0 24px 24px }
   .audio-group .player { background: var(--high) }
+}
+
+@media (min-width: 1100px) {
+  .top .search { position: absolute; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 560px)); max-width: 720px }
 }
