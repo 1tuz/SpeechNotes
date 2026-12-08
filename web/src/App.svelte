@@ -27,6 +27,16 @@
   let importKind: 'image' | 'audio' = 'image';
   let importInput: HTMLInputElement;
   let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
+  let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Быстрые подтверждения гаснут сами (как Short-снекбар Android); ошибки остаются.
+  const TRANSIENT_SNACKBARS = new Set(['Заметка сохранена', 'Транскрипция скопирована']);
+  function showMessage(message: string) {
+    error = message;
+    if (snackbarTimer) clearTimeout(snackbarTimer);
+    snackbarTimer = undefined;
+    if (TRANSIENT_SNACKBARS.has(message)) snackbarTimer = setTimeout(() => { error = ''; snackbarTimer = undefined; }, 4000);
+  }
 
   let recording = false;
   let paused = false;
@@ -211,7 +221,7 @@
       const note: Note = { id: crypto.randomUUID(), title: '', text: result.transcript, updatedAt: Date.now(), pinned: false, attachment };
       active = note;
       await save(note);
-      error = 'Заметка сохранена';
+      showMessage('Заметка сохранена');
     } catch (reason) {
       console.error('save-recording failed', reason);
       if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
@@ -325,7 +335,7 @@
         onCancel={cancelRecording}
         onPause={pauseRecording}
         onSave={() => void saveRecording()}
-        onCopy={() => (error = 'Транскрипция скопирована')}
+        onCopy={() => showMessage('Транскрипция скопирована')}
       />
     {:else if active}
       <EditorScreen

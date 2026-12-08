@@ -44,6 +44,12 @@ const ensureContrast = (color: string, background: string, minimumRatio = 4.5) =
   return blend(color, target, high);
 };
 
+// Приглушение вторичного текста: тянем к поверхности, пока контраст держится ≥3:1.
+const dimVariant = (text: string, surface: string, dark: boolean, containerHighest: string) => {
+  const dimmed = blend(text, surface, dark ? 0.34 : 0.22);
+  return contrastRatioWith(dimmed, containerHighest) >= 3 ? dimmed : ensureContrast(text, containerHighest);
+};
+
 const schemeVars = (paletteId: string, dark: boolean): Vars => {
   const palette = (palettes as Record<string, Triplet>)[paletteId] ?? (palettes as Record<string, Triplet>).metal;
   const [bg, text, accent] = dark ? palette.dark : palette.light;
@@ -60,7 +66,9 @@ const schemeVars = (paletteId: string, dark: boolean): Vars => {
     '--high': containerHighest,
     '--selected': secondaryContainer,
     '--text': text,
-    '--muted': ensureContrast(text, containerHighest),
+    // Вторичный текст: формула Android для генерируемых тёмных палитр отдаёт полный
+    // цвет текста — приглушаем к поверхности, сохраняя читаемость (≥3:1).
+    '--muted': dimVariant(text, surface, dark, containerHighest),
     '--primary': accent,
     '--on-primary': contentColor(accent),
     '--selected-strong': primaryContainer,

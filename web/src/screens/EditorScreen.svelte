@@ -3,6 +3,7 @@
   import Icon from '../Icon.svelte';
   import MarkdownEditor from '../markdown/MarkdownEditor.svelte';
   import AudioPlayer from '../components/AudioPlayer.svelte';
+  import AiPanel from '../components/AiPanel.svelte';
   import { actions, type EditorAction } from '../markdown/commands';
   import { attachments } from '../attachments';
   import type { Note } from '../notes';
@@ -60,6 +61,14 @@
       if (pendingMarkdown !== null && alive) onUpdate('text', pendingMarkdown);
     }
     pendingMarkdown = null;
+  }
+  function applyAiText(markdown: string) {
+    pendingMarkdown = markdown;
+    editorRef?.replaceText(markdown);
+    flushPending();
+  }
+  function applyAiTitle(title: string) {
+    changeTitle(title);
   }
   function run(action: EditorAction) {
     editorRef?.run(action);
@@ -147,6 +156,7 @@
   <div class="md-editor">
     <MarkdownEditor bind:this={editorRef} value={note.text} onChange={onMarkdown} onSelection={(value) => hasSelection = value} />
   </div>
+  <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} />
   <div class="editor-toolbar" aria-label="Форматирование">
     <button class="icon" aria-label="Отменить" title="Отменить" on:mousedown|preventDefault on:click={() => run(actions.undo)}><Icon name="undo" /></button>
     <button class="icon" aria-label="Повторить" title="Повторить" on:mousedown|preventDefault on:click={() => run(actions.redo)}><Icon name="redo" /></button>

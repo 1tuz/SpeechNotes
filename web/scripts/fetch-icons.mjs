@@ -1,8 +1,11 @@
-// Temporary script: fetches Material Symbols Rounded (24px, FILL 0) path data
-// from the google/material-design-icons repo and writes src/icons.json.
-const names = process.argv.slice(2);
-const out = {};
-for (const name of names) {
+// Служебный скрипт: догружает Material Symbols Rounded (24px, FILL 0) из репозитория
+// google/material-design-icons и ДОНУЧАЕТ их в src/icons.json, не затирая существующие.
+import { readFileSync, writeFileSync } from 'node:fs';
+const requested = process.argv.slice(2);
+const file = new URL('../src/icons.json', import.meta.url);
+const out = JSON.parse(readFileSync(file, 'utf8'));
+for (const name of requested) {
+  if (out[name]) { console.log(`KEEP ${name}`); continue; }
   const url = `https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web/${name}/materialsymbolsrounded/${name}_24px.svg`;
   const response = await fetch(url);
   if (!response.ok) { console.error(`SKIP ${name}: HTTP ${response.status}`); continue; }
@@ -12,5 +15,4 @@ for (const name of names) {
   out[name] = paths;
   console.log(`OK ${name} (${paths.length} path)`);
 }
-const { writeFileSync } = await import('node:fs');
-writeFileSync(new URL('../src/icons.json', import.meta.url), JSON.stringify(out));
+writeFileSync(file, JSON.stringify(out, null, 1));

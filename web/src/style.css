@@ -138,6 +138,42 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .md-editor .ProseMirror del { text-decoration: line-through }
 
 .editor-toolbar { display: flex; align-items: center; gap: 2px; border-top: 1px solid color-mix(in srgb, var(--muted) 55%, transparent); padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none }
+
+/* --- AI-панель --- */
+.ai-bar { display: flex; align-items: center; gap: 8px; padding: 10px 0 12px; overflow-x: auto; scrollbar-width: none }
+.ai-bar::-webkit-scrollbar { display: none }
+.ai-bar-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); flex: none; margin-right: 4px }
+.ai-bar-label svg { width: 18px; height: 18px; color: var(--primary) }
+.ai-action { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--card); border-radius: 20px; padding: 0 14px; min-height: 40px; font-size: 13px; font-weight: 500; color: var(--text); flex: none }
+.ai-action svg { width: 18px; height: 18px; color: var(--primary) }
+.ai-action:hover { filter: brightness(0.97) }
+.ai-action:disabled { opacity: 0.38; cursor: default }
+.ai-running { align-items: center }
+.ai-running > svg { width: 24px; height: 24px; color: var(--muted); flex: none; animation: ai-spin 2.4s linear infinite }
+@keyframes ai-spin { to { transform: rotate(360deg) } }
+.ai-running-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text) }
+.ai-progress-line { height: 4px; border-radius: 2px; background: var(--high); overflow: hidden }
+.ai-progress-fill { height: 100%; background: var(--primary); transition: width 250ms ease }
+.ai-progress-indeterminate { height: 100%; width: 40%; background: var(--primary); border-radius: 2px; animation: ai-slide 1.4s ease-in-out infinite alternate }
+@keyframes ai-slide { from { transform: translateX(-60%) } to { transform: translateX(180%) } }
+.ai-chunks { color: var(--muted); font-size: 12px }
+.ai-text-button { border: 0; background: transparent; border-radius: 20px; min-height: 40px; padding: 0 16px; color: var(--primary); font-weight: 500; flex: none }
+.ai-review { background: var(--container); border-radius: 20px; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: 10px; max-height: 46vh }
+.ai-tabs { border-radius: 20px }
+.ai-review-body { overflow: auto; min-height: 64px; max-height: 30vh; padding: 4px 2px }
+.ai-plain { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 21px; margin: 0; color: var(--text) }
+.ai-title-preview { font-size: 20px; line-height: 28px; font-weight: 500; margin: 4px 0 }
+.ai-legend { display: flex; gap: 8px; margin-bottom: 8px }
+.ai-legend span { border-radius: 8px; padding: 3px 10px; font-size: 12px; line-height: 16px }
+.legend-added { background: color-mix(in srgb, var(--success) 22%, transparent); color: var(--text) }
+.legend-removed { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--text); text-decoration: line-through }
+.ai-diff ins { text-decoration: none; background: color-mix(in srgb, var(--success) 22%, transparent); border-radius: 3px; padding: 0 2px }
+.ai-diff del { text-decoration: line-through; background: color-mix(in srgb, var(--error) 14%, transparent); border-radius: 3px; padding: 0 2px }
+.ai-review-actions { display: flex; align-items: center; gap: 8px }
+.ai-review-status { flex: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; min-width: 0; overflow: hidden; white-space: nowrap }
+.ai-review-status svg { width: 18px; height: 18px; color: var(--success); flex: none }
+.ai-unchanged { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis }
+.ai-apply { border: 0; border-radius: 20px; min-height: 40px; padding: 0 20px; background: var(--primary); color: var(--on-primary); font-weight: 500; flex: none }
 .editor-toolbar::-webkit-scrollbar { display: none }
 .editor-toolbar .icon { flex: none }
 .editor-toolbar .icon:disabled { opacity: 0.38 }
@@ -231,7 +267,7 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .dialog-actions button { border: 0; background: transparent; border-radius: 20px; height: 40px; padding: 0 16px; color: var(--primary); font-weight: 500 }
 .dialog-actions button.danger { color: var(--error) }
 
-.snackbar { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 8px; background: var(--snackbar-bg); color: var(--snackbar-text); padding: 14px 16px; z-index: 30; min-width: min(90vw, 340px); display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; line-height: 20px }
+.snackbar { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 8px; background: var(--snackbar-bg); color: var(--snackbar-text); padding: 12px 16px; z-index: 30; width: fit-content; max-width: min(92vw, 560px); display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 14px; line-height: 20px; box-shadow: 0 3px 10px #0003 }
 /* В редакторе снекбар не перекрывает панель форматирования (как SnackbarHost над тулбаром в Android). */
 .snackbar-editor { bottom: calc(84px + env(safe-area-inset-bottom)) }
 .snackbar button { border: 0; background: transparent; color: var(--snackbar-text); font-weight: 500 }
