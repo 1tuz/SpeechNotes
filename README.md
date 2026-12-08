@@ -1,12 +1,16 @@
 <div align="center">
 <img src="assets/readme/hero.svg" width="100%" alt="SpeechNotes — заметки для Android с офлайн-распознаванием речи и локальным ИИ">
 
-[English](README.en.md) · ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white) ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white) [![Лицензия](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[English](README.en.md) · [Веб-версия](https://1tuz.github.io/SpeechNotes/) · ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white) ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white) [![Лицензия](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 </div>
 
 ## Что это
 
 SpeechNotes — приложение для Android, которое превращает речь и изображения в редактируемые заметки. Распознавание, поиск и операции с текстом работают на устройстве после загрузки моделей.
+
+## Веб-версия
+
+[Открыть SpeechNotes в браузере](https://1tuz.github.io/SpeechNotes/) — развиваемая версия приложения с локальными заметками, импортом аудио и изображений, транскрипцией TinyASR и OCR PaddleOCR. Модели загружаются при первом использовании; обработка выполняется в браузере. Возможности веб-версии пока отличаются от Android: потоковая транскрипция, диаризация и AI-действия ещё не перенесены. Подробности и запуск для разработки — в [web/README.md](web/README.md).
 
 ## Скриншоты
 

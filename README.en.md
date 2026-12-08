@@ -1,12 +1,16 @@
 <div align="center">
 <img src="assets/readme/hero.svg" width="100%" alt="SpeechNotes — Android notes with offline speech recognition and on-device AI">
 
-[Русский](README.md) · ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white) ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[Русский](README.md) · [Web app](https://1tuz.github.io/SpeechNotes/) · ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white) ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white) [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 </div>
 
 ## What is it?
 
 SpeechNotes is an Android app that turns speech and images into editable notes. Recognition, search and text operations run on the device after downloading the models.
+
+## Web app
+
+[Open SpeechNotes in your browser](https://1tuz.github.io/SpeechNotes/). The web edition is under development and supports local notes, audio and image import, TinyASR transcription and PaddleOCR. Models download on first use and inference runs in the browser. Live transcription, diarization and AI actions are not available yet. See [web/README.md](web/README.md) for development and current limitations.
 
 ## Screenshots
 

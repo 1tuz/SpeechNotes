@@ -1,0 +1,8 @@
+tinyasr.wasm and the accompanying worker are derived from tinyasr by dkaraush,
+revision 70dc7786290e6481693242ab9f296b6e446576e1, GPL-3.0-or-later.
+Source: https://github.com/dkaraush/tinyasr/tree/70dc7786290e6481693242ab9f296b6e446576e1
+The tinyasr model is GPL-3.0-or-later. Silero VAD is MIT licensed.
+
+tinylid.wasm and worker: https://github.com/dkaraush/tinylid
+Model source: https://github.com/dkaraush/tinylid at revision 5fea3f090665ecec763589a5b1c5af43595e3e6d.
+See THIRD_PARTY_NOTICES.md for model license status.

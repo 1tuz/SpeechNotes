@@ -1,0 +1,3 @@
+PP-OCRv5_mobile_det and cyrillic_PP-OCRv5_mobile_rec are official PaddleOCR ONNX models.
+Source: https://github.com/PaddlePaddle/PaddleOCR and https://www.paddleocr.ai/
+License: Apache License 2.0. Archives are distributed without modification.
