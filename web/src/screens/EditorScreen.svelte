@@ -16,6 +16,8 @@
   export let onRemove: () => void = () => {};
   export let onExport: () => void = () => {};
   export let onError: (message: string) => void = () => {};
+  // Пока идёт распознавание, обновление приложения блокируется (как запись и AI).
+  export let onBusyChange: (delta: number) => void = () => {};
 
   let editorRef: MarkdownEditor;
   let hasSelection = false;
@@ -82,6 +84,7 @@
   async function runOcr() {
     if (ocrBusy || !note.attachment) return;
     ocrBusy = true; ocrResult = '';
+    onBusyChange(1);
     try {
       const image = await attachments.get(note.attachment);
       const { recognizeImage } = await import('../ocr');
@@ -90,11 +93,12 @@
     } catch (reason) {
       ocrStatus = '';
       onError(reason instanceof Error ? `Не удалось распознать изображение: ${reason.message}` : 'Не удалось распознать изображение.');
-    } finally { ocrBusy = false; }
+    } finally { ocrBusy = false; onBusyChange(-1); }
   }
   async function transcribe() {
     if (transcribing) return;
     transcribing = true; transcriptionResult = '';
+    onBusyChange(1);
     try {
       const audio = note.attachment ? await attachments.get(note.attachment) : note.audio;
       if (!audio) throw new Error('Аудиозапись не найдена.');
@@ -104,7 +108,7 @@
     } catch (reason) {
       transcriptionStatus = '';
       onError(reason instanceof Error ? reason.message : 'Не удалось распознать аудио.');
-    } finally { transcribing = false; }
+    } finally { transcribing = false; onBusyChange(-1); }
   }
   function insertResult(result: string) {
     if (!result) return;
@@ -157,7 +161,7 @@
     </div>
   </div>
   <div class="editor-ai">
-    <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} />
+    <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} {onBusyChange} />
   </div>
   <textarea class="title" bind:this={titleInput} rows="1" aria-label="Название заметки" placeholder="Название заметки" value={note.title} on:input={(e) => changeTitle(e.currentTarget.value)}></textarea>
   {#if attachmentUrl}

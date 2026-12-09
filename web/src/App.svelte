@@ -5,6 +5,8 @@
   import RecordingScreen from './screens/RecordingScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
   import ModelsScreen from './screens/ModelsScreen.svelte';
+  import UpdateDialog from './components/UpdateDialog.svelte';
+  import { watchWebUpdates } from './web-updates';
   import { db } from './db';
   import { attachments } from './attachments';
   import { fileKind, fileMime } from './file-kind';
@@ -36,6 +38,19 @@
   let welcomePending = false;
   let showWelcome = false;
   let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Обновление PWA: диалог показывается только когда ни одна операция не может
+  // пострадать от перезагрузки; пропущенное обновление не предлагается повторно
+  // в текущей сессии, новая версия (другой воркер) предложится снова.
+  let pendingUpdate: ServiceWorker | null = null;
+  let pendingUpdateVersion: string | null = null;
+  let skippedUpdate: ServiceWorker | null = null;
+  let updateApplying = false;
+  let manualUpdate = false;
+  let updateWatcher: ReturnType<typeof watchWebUpdates> | undefined;
+  let importing = 0;
+  let modelOperations = 0;
+  let initializing = true;
 
   // Быстрые подтверждения гаснут сами (как Short-снекбар Android); ошибки остаются.
   const TRANSIENT_SNACKBARS = new Set(['Заметка сохранена', 'Транскрипция скопирована']);
@@ -102,6 +117,7 @@
     }
   }
   onMount(() => {
+    updateWatcher = watchWebUpdates((worker, version) => { pendingUpdate = worker; pendingUpdateVersion = version; });
     try {
       const saved = localStorage.getItem('speech-notes-theme');
       if (saved === 'system' || saved === 'light' || saved === 'dark') theme = saved;
@@ -123,8 +139,10 @@
       await checkDrafts();
       try { welcomePending = localStorage.getItem('speech-notes-models-welcome') !== 'done'; }
       catch { welcomePending = true; }
+      finally { initializing = false; }
     })();
     return () => {
+      updateWatcher?.dispose();
       media.removeEventListener?.('change', onSystemChange);
       attachmentVersion++;
       if (attachmentUrl) URL.revokeObjectURL(attachmentUrl);
@@ -193,6 +211,7 @@
   }
   async function importFile(file: File) {
     editorScreen?.flushPending();
+    importing += 1;
     try {
       let note: Note;
       const kind = fileKind(file.name, file.type);
@@ -207,6 +226,7 @@
       active = note; settings = false; creating = false;
       await save(note);
     } catch { error = 'Не удалось импортировать файл. Проверьте доступное место.'; }
+    finally { importing -= 1; }
   }
   function openImport(kind: 'image' | 'audio') {
     importKind = kind;
@@ -251,8 +271,9 @@
     finishing = true;
     const result = await dictation.stop();
     dictation = undefined;
-    recording = false; finishing = false; paused = false;
-    if (!result.blob.size) { error = 'Не удалось сохранить аудиозапись. Проверьте доступное место.'; return; }
+    recording = false; paused = false;
+    // finishing держится до конца сохранения: в этот промежуток обновление применять нельзя.
+    if (!result.blob.size) { finishing = false; error = 'Не удалось сохранить аудиозапись. Проверьте доступное место.'; return; }
     try {
       const attachment = await attachments.put(result.blob, 'recording');
       const note: Note = { id: crypto.randomUUID(), title: '', text: result.transcript, updatedAt: Date.now(), pinned: false, attachment };
@@ -264,7 +285,7 @@
       if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
       recoveryUrl = URL.createObjectURL(result.blob);
       error = 'Не удалось сохранить аудиозапись. Скачайте её, прежде чем закрыть страницу.';
-    }
+    } finally { finishing = false; }
   }
   function cancelRecording() {
     dialog = {
@@ -325,6 +346,42 @@
     editorScreen?.flushPending();
     settingsView = 'main'; settings = true; creating = false;
   }
+
+  // Обновление предлагается, когда приложение в покое: идёт запись/сохранение/импорт,
+  // распознавание или AI, открыты диалоги и приветствие, либо есть несохранённый текст.
+  // В настройках диалог появляется только после ручной проверки, чтобы не мешать.
+  $: updateSafe = !initializing && !modelOperations && !recording && !finishing && !cancelling && !importing && !dialog && !showWelcome && !welcomePending && !creating && !recoveryUrl && saveState === 'saved';
+  $: showUpdate = !!pendingUpdate && pendingUpdate !== skippedUpdate && updateSafe && (!settings || (manualUpdate && settingsView === 'main'));
+  function skipUpdate() {
+    skippedUpdate = pendingUpdate;
+    manualUpdate = false;
+  }
+  async function checkUpdates() {
+    if (!updateWatcher) return;
+    manualUpdate = true;
+    skippedUpdate = null;
+    try {
+      const installing = await updateWatcher.check(true);
+      if (!pendingUpdate && !installing) { manualUpdate = false; showMessage('Новых обновлений пока нет.'); }
+      else if (installing && !pendingUpdate) showMessage('Проверка обновления…');
+      else if (!updateSafe) showMessage('Обновление будет предложено после завершения текущей операции.');
+    } catch {
+      manualUpdate = false;
+      showMessage('Не удалось проверить обновления.');
+    }
+  }
+  async function applyUpdate() {
+    if (!pendingUpdate || !updateSafe || updateApplying || !updateWatcher) return;
+    updateApplying = true;
+    try {
+      await saveQueue;
+      if (!updateSafe || !pendingUpdate) throw new Error('busy');
+      await updateWatcher.apply(pendingUpdate);
+    } catch {
+      updateApplying = false;
+      showMessage('Не удалось обновить приложение. Повторите попытку.');
+    }
+  }
   $: if (welcomePending && !dialog && !recording) { showWelcome = true; welcomePending = false; }
   function finishWelcome(openModels: boolean) {
     try { localStorage.setItem('speech-notes-models-welcome', 'done'); } catch { /* доступ к настройкам может быть отключён */ }
@@ -356,7 +413,7 @@
 </script>
 
 <svelte:window on:dragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} on:drop={handleDrop} on:paste={handlePaste} on:keydown={handleKeydown} />
-<div class="app">
+<div class="app" class:recording-active={recording} inert={showUpdate}>
   <nav class="navigation-rail" aria-label="Основная навигация" inert={recording}>
     <button class:nav-selected={!settings} aria-current={!settings ? 'page' : undefined} title="Заметки" on:click={showNotes}><Icon name="short_text" /><span>Заметки</span></button>
     <button class:nav-selected={settings} aria-current={settings ? 'page' : undefined} title="Настройки" on:click={showSettings}><Icon name="settings" /><span>Настройки</span></button>
@@ -387,9 +444,9 @@
   <main class="workspace" class:mobile-hidden={!active && !recording && !settings}>
     {#if settings}
       {#if settingsView === 'models'}
-        <ModelsScreen onBack={() => (settingsView = 'main')} />
+        <ModelsScreen onBack={() => (settingsView = 'main')} onBusyChange={(delta) => (modelOperations += delta)} />
       {:else}
-        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} onCacheReset={() => void emergencyCacheReset()} />
+        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} onCacheReset={() => void emergencyCacheReset()} onCheckUpdates={() => void checkUpdates()} />
       {/if}
     {:else if recording}
       <RecordingScreen
@@ -418,12 +475,21 @@
         onRemove={() => active && removeNote(active)}
         onExport={() => active && download(active)}
         onError={(message) => (error = message)}
+        onBusyChange={(delta) => (modelOperations += delta)}
       />
     {:else}
-      <div class="workspace-empty">Выберите заметку или создайте новую</div>
+      <div class="workspace-empty">
+        <Icon name="description" />
+        <h2>Нет открытой заметки</h2>
+        <p>Выберите заметку или создайте новую</p>
+      </div>
     {/if}
   </main>
 </div>
+
+{#if showUpdate}
+  <UpdateDialog applying={updateApplying} version={pendingUpdateVersion} onSkip={skipUpdate} onUpdate={() => void applyUpdate()} />
+{/if}
 
 {#if showWelcome}
   <div class="dialog-scrim" role="presentation">

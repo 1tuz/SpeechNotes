@@ -11,6 +11,8 @@
   export let onApplyText: (markdown: string) => void = () => {};
   export let onApplyTitle: (title: string) => void = () => {};
   export let onError: (message: string) => void = () => {};
+  // Генерация блокирует применение обновления приложения.
+  export let onBusyChange: (delta: number) => void = () => {};
 
   type Phase = 'idle' | 'running' | 'result';
   let phase: Phase = 'idle';
@@ -54,6 +56,7 @@
     source = text;
     result = '';
     tab = 'original';
+    onBusyChange(1);
     try {
       const outcome = await aiRuntime.process(id, source, (update) => (progress = update));
       result = outcome.result;
@@ -68,6 +71,7 @@
         ? 'Не удалось загрузить модель. Проверьте подключение и повторите.'
         : message);
     } finally {
+      onBusyChange(-1);
       progress = null;
     }
   }

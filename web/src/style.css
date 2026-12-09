@@ -35,7 +35,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .app { height: 100dvh; display: flex; background: var(--surface) }
 .sidebar { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; max-width: 760px; margin: auto }
 .workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100% }
-.workspace-empty { color: var(--muted); text-align: center; margin: auto; padding: 48px 16px }
+/* Пустое состояние рабочей области: та же геометрия контейнера, центрированный контент. */
+.workspace-empty { color: var(--muted); text-align: center; margin: auto; padding: 48px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px }
+.workspace-empty > svg { width: 40px; height: 40px; margin-bottom: 8px; opacity: 0.7 }
+.workspace-empty h2 { font-size: 20px; line-height: 28px; font-weight: 500; color: var(--text); margin: 0 }
+.workspace-empty p { font-size: 14px; line-height: 20px; margin: 0 }
 .navigation-rail { display: none }
 .sidebar-toggle, .ai-menu-host { display: none }
 
@@ -59,7 +63,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .search .icon svg { width: 22px; height: 22px }
 .search input::placeholder { color: var(--muted); opacity: 0.8 }
 
-.list { overflow: auto; padding: 0 16px 140px; flex: 1 }
+.list { overflow: auto; padding: 0 16px 140px; flex: 1; display: flex; flex-direction: column }
 .note-card { position: relative; display: flex; background: var(--card); border-radius: 16px; margin-bottom: 12px; min-height: 88px }
 .note-card.selected { background: var(--selected) }
 .note-main { text-align: left; min-width: 0; flex: 1; padding: 12px 4px 12px 16px; border: 0; background: transparent; display: flex; flex-direction: column; gap: 6px }
@@ -91,7 +95,10 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .create-menu button.create-record { background: var(--primary); color: var(--on-primary) }
 .create-menu button.create-record svg { color: var(--on-primary) }
 
-.empty { color: var(--muted); text-align: center; padding: 64px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px }
+/* Во время активной диктовки глобальная FAB и панель создания скрыты. */
+.recording-active .fab, .recording-active .create-menu { display: none }
+
+.empty { color: var(--muted); text-align: center; padding: 64px 16px; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 4px }
 .empty-icon { width: 60px; height: 60px; border-radius: 50%; background: var(--selected); color: var(--primary); display: grid; place-items: center; margin-bottom: 12px }
 .empty-icon svg { width: 30px; height: 30px }
 .empty-title { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text); margin: 0 }
@@ -284,6 +291,8 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 :root[data-theme='dark'] { --models-speech: #a3c4db; --models-ai: #c6b4df; --models-ocr: #d3bc8d }
 .models-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; padding: 4px; border-radius: 12px; text-align: left; cursor: pointer; min-height: 52px }
 .models-row:hover { background: #0000000d }
+.models-row-static { cursor: default }
+.models-row-static:hover { background: transparent }
 .models-row > svg:last-child { width: 20px; height: 20px; color: var(--muted); transform: rotate(-90deg); margin-left: auto }
 .models-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .models-row-title { font-size: 16px; line-height: 24px; font-weight: 500 }
@@ -301,7 +310,10 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .model-status { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--success) }
 .model-status svg { width: 18px; height: 18px; flex: none }
 .model-status .model-status-text { color: var(--muted) }
+.model-status .model-status-error { color: var(--error) }
 .model-download { min-height: 44px }
+.model-delete { color: var(--muted) }
+.model-busy-indicator { width: 24px; height: 24px; border: 2px solid var(--outline); border-top-color: var(--primary); border-radius: 50%; animation: ai-spin 1s linear infinite; flex: none }
 .models-summary { margin-bottom: 12px }
 .models-chart { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden }
 .models-chart-segment { height: 100% }
@@ -318,6 +330,13 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .dialog-actions button { border: 0; background: transparent; border-radius: 20px; height: 40px; padding: 0 16px; color: var(--primary); font-weight: 500 }
 .dialog-actions button.danger { color: var(--error) }
 
+/* Диалог обновления: нативный <dialog>, типографика и поверхность из .dialog,
+   скрим — ::backdrop. Токеновые цвета дают светлую/тёмную/динамическую темы. */
+.update-dialog { border: 0; color: var(--text); margin: auto; width: 100%; max-width: min(340px, calc(100vw - 32px)) }
+.update-dialog::backdrop { background: #00000073 }
+.update-dialog .update-version { margin: -16px 0 24px; font-size: 14px; line-height: 20px; color: var(--muted) }
+.update-dialog .dialog-actions .update-confirm { background: var(--primary); color: var(--on-primary) }
+
 .snackbar { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 8px; background: var(--snackbar-bg); color: var(--snackbar-text); padding: 12px 16px; z-index: 30; width: fit-content; max-width: min(92vw, 560px); display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 14px; line-height: 20px; box-shadow: 0 3px 10px #0003 }
 /* В редакторе снекбар не перекрывает панель форматирования (как SnackbarHost над тулбаром в Android). */
 .snackbar-editor { bottom: calc(84px + env(safe-area-inset-bottom)) }
@@ -325,27 +344,9 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .snackbar a { color: var(--snackbar-text); white-space: nowrap }
 
 /* --- Адаптив --- */
-@media (min-width: 840px) {
-  .app { padding-top: 72px }
-  .sidebar { width: 360px; max-width: 38%; margin: 0; border-right: 1px solid color-mix(in srgb, var(--muted) 20%, transparent) }
-  .top { position: absolute; top: -72px; left: 0; width: 100vw; z-index: 2; background: var(--surface); padding: 0 24px; gap: 24px }
-  .top h1 { flex: 0 0 288px }
-  .top .search { margin: 0; min-width: 0; max-width: 720px; flex: 1 }
-  .top > .icon { margin-left: auto }
-  .back { display: none }
-  .editor { max-width: 800px; padding-left: 32px; padding-right: 32px }
-  .list { padding-top: 84px; padding-bottom: 24px }
-  .fab { top: 16px; left: 16px; right: 16px; bottom: auto; width: auto; height: 52px; border-radius: 16px; display: flex; justify-content: center; gap: 12px; box-shadow: none; font-size: 14px; font-weight: 500 }
-  .fab span { display: inline }
-  .fab svg { width: 24px; height: 24px }
-  .fab.open { border-radius: 16px }
-  .fab.open svg { transform: none }
-  .create-menu { top: 76px; left: 16px; right: auto; bottom: auto; align-items: stretch; gap: 0; width: 220px; padding: 8px; border-radius: 16px; background: var(--container); box-shadow: 0 4px 16px #0003 }
-  .create-menu button, .create-menu button.create-record { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--text); box-shadow: none }
-  .create-menu button.create-record svg { color: var(--muted) }
-  .scrim { background: transparent }
-}
-@media (max-width: 839px) {
+/* Один порог компоновки: <600 — мобильная одна панель, ≥600 — List–Detail
+   с фиксированной верхней панелью и сворачиваемым списком (планшет и десктоп). */
+@media (max-width: 599px) {
   .mobile-hidden { display: none }
   .workspace { width: 100% }
   .top { height: auto; min-height: 64px; flex-wrap: wrap; gap: 0; padding: 0 16px }
@@ -398,21 +399,21 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .note-card .more .icon:hover { background: transparent }
 }
 
-@media (min-width: 1200px) and (min-height: 600px) {
-  .dictation { display: grid; grid-template-columns: minmax(240px, 360px) minmax(320px, 680px); grid-template-rows: 1fr auto; justify-content: center; align-items: stretch; gap: 16px 32px; padding: 24px 32px 0 }
-  .dictation-monitor { align-self: center }
-  .dictation-space { display: none }
-  .transcript-window { height: 100%; max-height: none; margin: 0; min-height: 0 }
-  .record-controls { grid-column: 1; grid-row: 2; justify-content: center }
-  .dictation-error { grid-column: 2; grid-row: 2; align-self: start }
+/* Низкие вьюпорты (альбомная ориентация, клавиатура): диктовка скроллится целиком,
+   транскрипция не отбирает высоту у монитора и кнопок. */
+@media (max-height: 550px) {
+  .dictation { overflow-y: auto }
+  .transcript-window { flex: 0 0 auto; min-height: 120px; max-height: 150px }
 }
 
-/* Large windows share one header and a collapsible list without remounting the editor. */
+/* Wide windows share one header and a collapsible list without remounting the editor.
+   Рабочая область — постоянный скруглённый тональный контейнер во всех состояниях
+   (пустой экран, заметка, диктовка, настройки); вложенных поверхностей-рамок нет. */
 @media (min-width: 600px) {
   .app { padding-top: 72px }
   .navigation-rail { display: none }
-  .sidebar, .sidebar.mobile-hidden { display: flex; width: 320px; max-width: 38%; margin: 0; flex: none; border-right: 1px solid color-mix(in srgb, var(--muted) 18%, transparent) }
-  .sidebar.sidebar-collapsed { width: 0; border: 0 }
+  .sidebar, .sidebar.mobile-hidden { display: flex; width: 320px; max-width: 38%; margin: 0; flex: none }
+  .sidebar.sidebar-collapsed { width: 0 }
   .sidebar-collapsed .list { visibility: hidden }
   .workspace.mobile-hidden { display: flex }
   .top { position: fixed; top: 0; left: 0; width: 100%; height: 72px; z-index: 2; background: var(--surface); padding: 0 16px; gap: 12px; flex-wrap: nowrap }
@@ -432,7 +433,10 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .create-menu button.create-record { background: var(--primary); color: var(--on-primary) }
   .create-menu button.create-record svg { color: var(--on-primary) }
   .scrim { background: #00000073 }
-  .editor { max-width: none; background: var(--container); border-radius: 24px 24px 0 0; padding: 16px 32px 0 }
+  /* Контейнер рабочей области вместо рамки самого редактора. */
+  .workspace { position: relative; background: var(--container); margin: 16px; height: calc(100% - 32px); border-radius: 24px; min-width: 0; min-height: 0 }
+  .workspace .editor-label { margin-right: 56px }
+  .editor { max-width: none; background: transparent; padding: 16px 32px 0 }
   .editor > * { width: 100%; max-width: 736px; margin-inline: auto }
   .editor > .editor-ai { width: 100%; margin-inline: auto; align-self: stretch; display: flex; justify-content: flex-end }
   .editor > .editor-ai:has(.ai-running), .editor > .editor-ai:has(.ai-review) { width: 100%; display: block }
@@ -444,16 +448,25 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
   .ai-menu-trigger { background: var(--selected) }
   .ai-menu { top: 60px; right: 0; min-width: 250px }
   .editor-ai:has(.ai-running), .editor-ai:has(.ai-review) { align-self: stretch }
+  .editor > .editor-ai { position: absolute; top: 4px; right: 196px; width: auto; margin: 0; z-index: 2 }
+  .editor > .editor-ai:has(.ai-running), .editor > .editor-ai:has(.ai-review) { position: relative; top: auto; right: auto; z-index: auto; margin-inline: auto }
   .sidebar, .sidebar.mobile-hidden, .sidebar.sidebar-collapsed { border: 0; outline: 0; box-shadow: none }
   .sidebar { background: var(--surface) }
   .note-main:focus-visible { outline-offset: -3px }
-  .workspace:has(.editor) { position: relative; background: var(--container); margin: 16px; height: calc(100% - 32px); border-radius: 24px; min-width: 0 }
-  .workspace:has(.editor) > .editor-top { background: transparent; border: 0; padding-right: 16px; border-radius: 24px 24px 0 0 }
-  .workspace:has(.editor) .editor-label { margin-right: 56px }
-  .editor > .editor-ai { position: absolute; top: 4px; right: 196px; width: auto; margin: 0; z-index: 2 }
-  .editor > .editor-ai:has(.ai-running), .editor > .editor-ai:has(.ai-review) { position: relative; top: auto; right: auto; z-index: auto; margin-inline: auto }
-  .editor { border-radius: 0 0 24px 24px }
-  .audio-group .player { background: var(--high) }
+  /* Внутри тонального контейнера вложенным поверхностям нужен шаг контраста. */
+  .workspace .settings-card { background: var(--card) }
+  .transcript-window { background: var(--high) }
+  .transcription-result { background: var(--high) }
+  .audio-group { background: var(--high) }
+  .ai-review { background: var(--high) }
+  /* Диктовка: единая вертикальная колонна внутри контейнера. */
+  .dictation { max-width: 840px; width: 100%; margin-inline: auto; padding: 8px 24px 0 }
+  .dictation-monitor { flex: none }
+  .dictation-space { display: none }
+  .dictation-error { flex: none }
+  .transcript-window { flex: 1 1 180px; min-height: 140px; max-height: none }
+  .record-controls { flex: none; padding-bottom: max(16px, env(safe-area-inset-bottom)) }
+  .audio-group .player { background: transparent }
 }
 
 @media (min-width: 1100px) {

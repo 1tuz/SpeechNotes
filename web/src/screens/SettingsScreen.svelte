@@ -11,6 +11,7 @@
   export let onPalette: (id: string) => void = () => {};
   export let onModels: () => void = () => {};
   export let onCacheReset: () => void = () => {};
+  export let onCheckUpdates: () => void = () => {};
 
   $: paletteName = paletteList.find((item) => item.id === palette)?.name ?? palette;
   let modelsSummary: { installed: number; total: number; bytes: number } | null = null;
@@ -64,6 +65,25 @@
         <span class="models-row-sub">{modelsSummary ? (modelsSummary.installed === modelsSummary.total ? 'Все модели установлены' : `${modelsSummary.installed} из ${modelsSummary.total} установлены`) + (modelsSummary.bytes ? ` · ${formatBytes(modelsSummary.bytes)}` : '') : 'Проверка состояния…'}</span>
       </span>
       <Icon name="expand_more" />
+    </button>
+  </div>
+  <h2>О приложении</h2>
+  <div class="settings-card models-row-card">
+    <div class="models-row models-row-static">
+      <span class="model-icon models-row-icon"><Icon name="info" /></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Версия</span>
+        <span class="models-row-sub">SpeechNotes {__APP_VERSION__} для веба</span>
+      </span>
+    </div>
+  </div>
+  <div class="settings-card models-row-card">
+    <button class="models-row" on:click={onCheckUpdates}>
+      <span class="model-icon models-row-icon"><Icon name="system_update" /></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Проверить обновления</span>
+        <span class="models-row-sub">Обновления находятся автоматически при запуске и возврате в приложение</span>
+      </span>
     </button>
   </div>
   <h2>Хранилище</h2>

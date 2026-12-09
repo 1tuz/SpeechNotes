@@ -14,12 +14,27 @@ export type ModelCard = {
   warning: string;
   installed: boolean;
   bytes: number | null;
+  // Размер загрузки из метаданных артефактов, а не измерение. null — достоверных
+  // метаданных нет, выдуманные значения в интерфейсе не показываются.
+  downloadBytes: number | null;
+  downloadApprox: boolean;
 };
 
 const ASR_IDS = asrModels.map((model) => model.name);
 const OCR_IDS = ['PP-OCRv5_mobile_det.tar', 'cyrillic_PP-OCRv5_mobile_rec.tar'];
 // Приблизительные размеры весов по dtype, когда заголовки кэша недоступны.
-const AI_MODEL_BYTES: Record<string, number> = { q4f16: 288_000_000, q4: 338_000_000 };
+const AI_MODEL_BYTES: Record<string, number> = { q4f16: 298_000_000, q4: 348_000_000 };
+
+// Метаданные объёма загрузки. Для speech — сумма content-length закреплённых .gz-архивов
+// (хэши в transcription.ts фиксируют ревизию, значения сверены 2026-12-09):
+// en-ru-uk.tzf.gz 33 400 935 + silero_vad.onnx.gz 1 936 861 + tinylid.bin.gz 3 873 157.
+// Размер установленной модели (~44.9 МБ) больше, потому что хранится распакованное.
+// Для OCR — размеры локальных .tar из public/ocr (проверены тем же свершением).
+// Для AI — размеры LFS-файлов onnx-community/gemma-3-270m-it-ONNX из HF API; точный
+// объём зависит от dtype (q4f16 ≈ 298 МБ, q4 ≈ 348 МБ) и набора файлов токенизатора,
+// поэтому показывается приближение.
+const SPEECH_DOWNLOAD_BYTES = 39_210_953;
+const OCR_DOWNLOAD_BYTES = 12_922_880;
 
 async function storedSize(ids: string[]): Promise<number | null> {
   let total = 0;
@@ -36,23 +51,25 @@ async function storedSize(ids: string[]): Promise<number | null> {
   return found === ids.length ? total : null;
 }
 
-export async function aiModelState(): Promise<{ installed: boolean; bytes: number | null }> {
+export async function aiModelState(): Promise<{ installed: boolean; bytes: number | null; dtype: string | null }> {
   try {
     const dtype = localStorage.getItem(AI_MODEL_FLAG);
-    if (!dtype) return { installed: false, bytes: null };
+    if (!dtype) return { installed: false, bytes: null, dtype: null };
     // Размер известен из фактического скачивания (проверяем кэш Transformers.js).
     const cache = await caches?.open('transformers-cache').catch(() => undefined);
-    if (!cache) return { installed: true, bytes: AI_MODEL_BYTES[dtype] || null };
+    // Без Cache API проверить фактическое наличие весов нельзя — модель не считается
+    // установленной (раньше здесь ошибочно возвращалось installed: true).
+    if (!cache) return { installed: false, bytes: null, dtype };
     const keys = await cache.keys();
     const gemma = keys.filter((request) => request.url.includes('gemma-3-270m'));
-    if (!gemma.length) return { installed: false, bytes: null };
+    if (!gemma.length) return { installed: false, bytes: null, dtype };
     let total = 0;
     for (const request of gemma) {
       const response = await cache.match(request);
       total += Number(response?.headers.get('content-length') || 0);
     }
-    return { installed: true, bytes: total || AI_MODEL_BYTES[dtype] || null };
-  } catch { return { installed: false, bytes: null }; }
+    return { installed: true, bytes: total || AI_MODEL_BYTES[dtype] || null, dtype };
+  } catch { return { installed: false, bytes: null, dtype: null }; }
 }
 
 export async function modelCards(): Promise<ModelCard[]> {
@@ -70,6 +87,8 @@ export async function modelCards(): Promise<ModelCard[]> {
       warning: 'Диктовка и голосовой ввод в заметку перестанут работать, пока модели не будут загружены снова.',
       installed: speechBytes !== null,
       bytes: speechBytes,
+      downloadBytes: SPEECH_DOWNLOAD_BYTES,
+      downloadApprox: false,
     },
     {
       id: 'ai',
@@ -79,6 +98,8 @@ export async function modelCards(): Promise<ModelCard[]> {
       warning: 'Действия «Улучшить»: исправление ошибок, структура, чек-листы и заголовки станут недоступны.',
       installed: ai.installed,
       bytes: ai.bytes,
+      downloadBytes: AI_MODEL_BYTES[ai.dtype ?? 'q4f16'] ?? null,
+      downloadApprox: true,
     },
     {
       id: 'ocr',
@@ -88,6 +109,8 @@ export async function modelCards(): Promise<ModelCard[]> {
       warning: '«Из изображения» перестанет распознавать текст, пока комплект не будет загружен снова.',
       installed: ocrBytes !== null,
       bytes: ocrBytes,
+      downloadBytes: OCR_DOWNLOAD_BYTES,
+      downloadApprox: false,
     },
   ];
 }
