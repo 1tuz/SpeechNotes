@@ -134,7 +134,9 @@ onmessage = ev => {
           postMessage({ type: "progress", done: x.tinyasr_file_progress(f), lang: str(x.tinyasr_file_lang(f)) });
         }
         const lang = str(x.tinyasr_file_lang(f));
-        postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / (m.x.length / 16000), lang });
+        const result = { type: "filedone", rtf: (performance.now() - t) / 1000 / (m.x.length / 16000), lang };
+        if (m.returnPcm) postMessage({ ...result, pcm: m.x }, [m.x.buffer]);
+        else postMessage(result);
       } finally {
         if (f) x.tinyasr_file_free(f);
         if (l) free(l);

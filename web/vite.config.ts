@@ -36,10 +36,11 @@ export default defineConfig({
     filename: 'sw.ts',
     injectManifest: {
       globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'],
-      // Файлы /ocr/runtime/ (ORT glue+binary для OCR) не попадают в precache:
-      // в Firefox перехваченный динамический import() внутри worker'а падает
-      // («unexpected error») — их кэширует runtime-маршрут в src/sw.ts (v2).
-      globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm', '**/ocr/runtime/*.wasm'],
+      // Файлы /ocr/runtime/ (ORT glue+binary для OCR) и /ort/runtime/ (ORT Web
+      // для диаризации) не попадают в precache: в Firefox перехваченный
+      // динамический import() внутри worker'а падает («unexpected error») —
+      // их кэширует runtime-маршрут в src/sw.ts (v2).
+      globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm', '**/ocr/runtime/*.wasm', '**/ort/runtime/*'],
     },
   })],
 });

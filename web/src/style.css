@@ -225,6 +225,9 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--recording); animation: pulse 1s linear infinite alternate }
 .status-pill.paused, .status-pill.finishing { background: var(--high); color: var(--muted) }
 .status-pill.paused .dot, .status-pill.finishing .dot { background: var(--muted); animation: none }
+/* Пропуск диаризации после остановки: текстовая кнопка внутри статус-пилюли. */
+.diarization-skip { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; padding: 0 10px; min-height: 32px; border-radius: 16px; cursor: pointer }
+.diarization-skip:hover { background: color-mix(in srgb, var(--primary) 12%, transparent) }
 @keyframes pulse { from { opacity: 0.45 } to { opacity: 1 } }
 .clock { font-size: 32px; line-height: 38px; font-variant-numeric: tabular-nums; text-align: center; margin: 8px 0 2px }
 .language-line { display: flex; align-items: center; justify-content: center; gap: 6px; height: 20px; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px }
@@ -295,8 +298,8 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .models-row-danger svg { color: var(--error) }
 
 /* --- Менеджер моделей --- */
-:root { --models-speech: #3b6480; --models-ai: #665982; --models-ocr: #8c7434 }
-:root[data-theme='dark'] { --models-speech: #a3c4db; --models-ai: #c6b4df; --models-ocr: #d3bc8d }
+:root { --models-speech: #3b6480; --models-ai: #665982; --models-ocr: #8c7434; --models-diarization: #3f6c50 }
+:root[data-theme='dark'] { --models-speech: #a3c4db; --models-ai: #c6b4df; --models-ocr: #d3bc8d; --models-diarization: #93c0a6 }
 .models-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; padding: 4px; border-radius: 12px; text-align: left; cursor: pointer; min-height: 52px }
 .models-row:hover { background: #0000000d }
 .models-row-static { cursor: default }

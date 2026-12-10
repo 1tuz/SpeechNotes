@@ -112,7 +112,29 @@ async function workerScriptResponse(request: Request, fallbackCache: string): Pr
   return cached ? withWorkerCoep(cached) : new Response('', { status: 504 });
 }
 
-const WORKER_SCRIPT_PATTERN = /\/assets\/(tinyasr\.worker-|tinylid\.worker-|gemma\.worker-|worker-entry-)/;
+// COEP без подмены Content-Type: для .wasm подмена ломает instantiate.
+function withCoep(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function ortAssetResponse(request: Request, cacheName: string): Promise<Response> {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request, { ignoreSearch: true });
+  if (cached) return withCoep(cached);
+  const response = await fetch(request);
+  if (response.ok) await cache.put(request, response.clone());
+  return response.ok ? withCoep(response) : response;
+}
+
+const WORKER_SCRIPT_PATTERN = /\/assets\/(tinyasr\.worker-|tinylid\.worker-|gemma\.worker-|diarization\.worker-|worker-entry-)/;
+// Артефакты ONNX Runtime Web (emitted-ассеты бандлера). Файл jsep-модуля служит
+// и обычным import(), и скриптом pthread-воркера: на COI-странице Gecko запускает
+// воркер только с COEP на ответе, поэтому ко всем ответам маршрута добавляется
+// COEP, а сам маршрут — CacheFirst (network-first для import() внутри воркера
+// ненадёжен в Firefox, см. историю /ocr/runtime/).
+const ORT_ASSETS_PATTERN = /\/(assets\/ort-wasm-simd-threaded|ort\/runtime\/)/;
 
 sw.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -126,6 +148,10 @@ sw.addEventListener('fetch', (event) => {
   if (url.pathname.endsWith('/manifest.webmanifest')) return;
   if (WORKER_SCRIPT_PATTERN.test(url.pathname)) {
     event.respondWith(workerScriptResponse(event.request, url.pathname.includes('/worker-entry-') ? OCR_RUNTIME : PRECACHE));
+    return;
+  }
+  if (ORT_ASSETS_PATTERN.test(url.pathname)) {
+    event.respondWith(ortAssetResponse(event.request, OCR_RUNTIME));
     return;
   }
   if (OCR_RUNTIME_PATTERN.test(url.pathname)) {

@@ -1,0 +1,6 @@
+ort-wasm-simd-threaded.jsep.mjs and ort-wasm-simd-threaded.jsep.wasm
+are the ONNX Runtime Web WebAssembly runtime (version 1.31.1), distributed without
+modification from node_modules/onnxruntime-web of this repository.
+Source: https://github.com/microsoft/onnxruntime — License: MIT.
+Served locally with explicit ort.env.wasm.wasmPaths so the diarization engine
+works offline and its version always matches the imported onnxruntime-web.

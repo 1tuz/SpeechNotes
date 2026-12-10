@@ -1,13 +1,15 @@
 // Реестр локальных моделей веб-версии (статусы, размеры, скачивание, удаление).
-// Весовое хранение: TinyASR/VAD/LID и OCR — в db.models + attachments (OPFS),
-// Gemma — в Cache API Transformers.js (одна копия, без дублей).
+// Весовое хранение: TinyASR/VAD/LID, OCR и диаризация — в db.models + attachments
+// (OPFS), Gemma — в Cache API Transformers.js (одна копия, без дублей).
 import { db } from '../db';
 import { attachments } from '../attachments';
 import { models as asrModels, modelFile, resetFileRuntime } from '../transcription';
 import { AI_MODEL_FLAG, aiRuntime } from '../ai/aiRuntime';
+import { DIARIZATION_MODELS } from '../diarization/models';
+import { diarizationModelFiles } from '../diarization/runtime';
 
 export type ModelCard = {
-  id: 'speech' | 'ai' | 'ocr';
+  id: 'speech' | 'ai' | 'ocr' | 'diarization';
   title: string;
   category: string;
   icon: string;
@@ -22,6 +24,11 @@ export type ModelCard = {
 
 const ASR_IDS = asrModels.map((model) => model.name);
 const OCR_IDS = ['PP-OCRv5_mobile_det.tar', 'cyrillic_PP-OCRv5_mobile_rec.tar'];
+const DIARIZATION_IDS = DIARIZATION_MODELS.map((model) => model.id);
+// Точный объём загрузки комплекта диаризации: pyannote-segmentation-3.0.onnx 5 992 913 +
+// redimnet2-b3-vox2-lm.onnx 18 041 088 (SHA-256 закреплены в diarization/models.ts,
+// размеры и хэши сверены с источниками 2026-12-10). Хранится без распаковки.
+const DIARIZATION_DOWNLOAD_BYTES = 23_984_001;
 // Приблизительные размеры весов по dtype, когда заголовки кэша недоступны.
 const AI_MODEL_BYTES: Record<string, number> = { q4f16: 298_000_000, q4: 348_000_000 };
 
@@ -73,10 +80,11 @@ export async function aiModelState(): Promise<{ installed: boolean; bytes: numbe
 }
 
 export async function modelCards(): Promise<ModelCard[]> {
-  const [speechBytes, ocrBytes, ai] = await Promise.all([
+  const [speechBytes, ocrBytes, ai, diarizationBytes] = await Promise.all([
     storedSize(ASR_IDS),
     storedSize(OCR_IDS),
     aiModelState(),
+    storedSize(DIARIZATION_IDS),
   ]);
   return [
     {
@@ -110,6 +118,18 @@ export async function modelCards(): Promise<ModelCard[]> {
       installed: ocrBytes !== null,
       bytes: ocrBytes,
       downloadBytes: OCR_DOWNLOAD_BYTES,
+      downloadApprox: false,
+    },
+    {
+      id: 'diarization',
+      title: 'Разделение спикеров',
+      category: 'Pyannote Segmentation 3.0 · ReDimNet2 B3',
+      icon: 'group',
+      warning: 'Переключатель «Спикеры» перестанет разделять реплики, пока комплект не будет загружен снова.',
+      // Комплект считается установленным только целиком: обе модели нужны всегда.
+      installed: diarizationBytes !== null,
+      bytes: diarizationBytes,
+      downloadBytes: DIARIZATION_DOWNLOAD_BYTES,
       downloadApprox: false,
     },
   ];
@@ -154,6 +174,29 @@ export async function downloadModel(id: ModelCard['id'], onStatus: (status: Mode
       });
     }
     onStatus({ label: 'Готово', percent: 100 });
+  } else if (id === 'diarization') {
+    // Проценты двух файлов взвешиваются по их размерам (байты в diarization/models.ts).
+    const weights = new Map<string, number>(DIARIZATION_MODELS.map((model) => [model.id, model.bytes]));
+    const percents = new Map<string, number | null>([...weights.keys()].map((key) => [key, null]));
+    const weightSum = [...weights.values()].reduce((a, b) => a + b, 0);
+    const emit = () => {
+      let known = 0, anyUnknown = false;
+      for (const [key, percent] of percents) {
+        if (percent === null) anyUnknown = true;
+        else known += (weights.get(key) ?? 0) * percent;
+      }
+      onStatus({ label: 'Скачивание…', percent: anyUnknown ? null : Math.min(100, Math.round(known / weightSum)) });
+    };
+    await diarizationModelFiles(
+      (text) => {
+        const start = text.match(/^Загрузка модели (.+?)…$/);
+        if (start && percents.has(start[1])) { percents.set(start[1], null); emit(); }
+        else onStatus({ label: 'Проверка файлов…', percent: null });
+      },
+      undefined,
+      (fileId, percent) => { percents.set(fileId, percent); emit(); },
+    );
+    onStatus({ label: 'Готово', percent: 100 });
   } else if (id === 'ocr') {
     const { preloadOcr } = await import('../ocr');
     await preloadOcr(() => onStatus({ label: 'Скачивание…', percent: null }));
@@ -169,11 +212,13 @@ export async function downloadModel(id: ModelCard['id'], onStatus: (status: Mode
 }
 
 export async function deleteModel(id: ModelCard['id']): Promise<void> {
-  const ids = id === 'speech' ? ASR_IDS : id === 'ocr' ? OCR_IDS : [];
+  const ids = id === 'speech' ? ASR_IDS : id === 'ocr' ? OCR_IDS : id === 'diarization' ? DIARIZATION_IDS : [];
   // Инвалидация прогретых рантаймов: удалённая модель не должна оставаться
   // резидентной в воркерах после удаления из хранилища.
   if (id === 'speech') resetFileRuntime();
   if (id === 'ai') aiRuntime.dispose();
+  // У диаризации резидентного рантайма нет: воркер создаётся и завершается
+  // на каждую операцию, сбрасывать нечего.
   for (const modelId of ids) {
     const row = await db.models.get(modelId);
     if (!row) continue;

@@ -43,7 +43,7 @@ class SpeakerDiarizationModelKit(context: Context) {
     }
 
     val expectedSizeBytes: Long get() = Artifact.entries.sumOf { it.sizeBytes }
-    val expectedSizeLabel: String get() = "18.7 MiB"
+    val expectedSizeLabel: String get() = "22.9 MiB"
 
     /** Cheap offline availability check. A receipt is only written after both hashes are verified. */
     fun isInstalled(): Boolean = synchronized(installLock) {
@@ -205,10 +205,13 @@ class SpeakerDiarizationModelKit(context: Context) {
         val sha256: String,
     ) {
         PYANNOTE(
-            "pyannote-segmentation-3.0-int8.onnx",
-            "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx",
-            1_540_506L,
-            "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",
+            "pyannote-segmentation-3.0.onnx",
+            // Один общий артефакт с web/src/diarization/models.ts и SharedDiarization.SEGMENTATION_URL.
+            // FP32 вместо INT8: INT8-граф не исполняется на Android ORT 1.22.0
+            // (ORT_NOT_IMPLEMENTED ConvInteger); kit v3.
+            "https://huggingface.co/s1lvrn0/whiscribe-diarization/resolve/ed1139a/pyannote-segmentation-3.0.onnx",
+            5_992_913L,
+            "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
         ),
         REDIMNET(
             "redimnet2-b3-vox2-lm.onnx",
@@ -222,8 +225,12 @@ class SpeakerDiarizationModelKit(context: Context) {
         private const val LOG_TAG = "SpeakerModelKit"
         private const val MODEL_DIRECTORY = "speaker-diarization"
         private const val INSTALL_MARKER = "install.ok"
+        // v3: общий с вебом FP32-экспорт pyannote из whiscribe-diarization (kit v2 с
+        // INT8-графом не исполнялся на Android ORT 1.22.0). Смена ID инвалидирует
+        // прежнюю установку; старые веса удаляются только после успешной установки
+        // и верификации нового комплекта (downloadAndInstall).
         private const val INSTALL_ID =
-            "speaker-diarization-kit-v1\nd582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d\n4778b1e84c49d7e3dc0ee5caf6aef69a357f42a8f73d38b42cb39bf39024e452\n"
+            "speaker-diarization-kit-v3\n220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079\n4778b1e84c49d7e3dc0ee5caf6aef69a357f42a8f73d38b42cb39bf39024e452\n"
         private val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "speaker-model-download") }
         private val installLock = Any()
         private val activeDownload = AtomicReference<DownloadHandle?>(null)

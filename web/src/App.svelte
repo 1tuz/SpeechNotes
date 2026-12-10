@@ -72,6 +72,9 @@
   let dictError = '';
   let dictLanguage: string | null = null;
   let committedText = '';
+  let diarization = false;
+  let diarizationStatus = '';
+  let diarizationAbort: AbortController | undefined;
   let recoveryUrl = '';
   let attachmentUrl = '';
   let attachmentKey = '';
@@ -254,6 +257,7 @@
       dictError = '';
       dictLanguage = null;
       committedText = '';
+      diarization = false;
       seconds = 0;
       recording = true; paused = false; finishing = false; cancelling = false;
       settings = false; creating = false;
@@ -281,23 +285,44 @@
   async function saveRecording() {
     if (!dictation || finishing) return;
     finishing = true;
-    const result = await dictation.stop();
-    dictation = undefined;
-    recording = false; paused = false;
-    // finishing держится до конца сохранения: в этот промежуток обновление применять нельзя.
-    if (!result.blob.size) { finishing = false; error = 'Не удалось сохранить аудиозапись. Проверьте доступное место.'; return; }
+    let result: Awaited<ReturnType<DictationController['stop']>> | undefined;
+    let baseSaved = false;
     try {
+      result = await dictation.stop();
+      dictation = undefined;
+      paused = false;
+      if (!result.blob.size) throw new Error('Пустая аудиозапись');
       const attachment = await attachments.put(result.blob, 'recording');
       const note: Note = { id: crypto.randomUUID(), title: '', text: result.transcript, updatedAt: Date.now(), pinned: false, attachment };
       active = note;
-      await save(note);
+      if (!await save(note)) throw new Error('Не удалось сохранить заметку');
+      baseSaved = true;
+      if (diarization && result.words.length) {
+        try {
+          const { diarizeRecording } = await import('./diarization/recording');
+          diarizationAbort = new AbortController();
+          const labeled = await diarizeRecording(result.blob, result.words, status => (diarizationStatus = status), diarizationAbort.signal);
+          if (labeled) {
+            active = { ...note, text: labeled, updatedAt: Date.now() };
+            if (!await save(active)) return;
+          } else {
+            showMessage('Не удалось уверенно разделить спикеров. Обычная транскрипция сохранена.');
+            return;
+          }
+        } catch (reason) {
+          if (reason instanceof Error && reason.name === 'AbortError') showMessage('Разделение спикеров пропущено. Транскрипция сохранена.');
+          else showMessage(`Диаризация не завершена. Транскрипция сохранена. ${reason instanceof Error ? reason.message : String(reason)}`);
+          return;
+        } finally { diarizationAbort = undefined; }
+      }
       showMessage('Заметка сохранена');
     } catch (reason) {
-      console.error('save-recording failed', reason);
-      if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
-      recoveryUrl = URL.createObjectURL(result.blob);
-      error = 'Не удалось сохранить аудиозапись. Скачайте её, прежде чем закрыть страницу.';
-    } finally { finishing = false; }
+      if (!baseSaved && result?.blob.size) {
+        if (recoveryUrl) URL.revokeObjectURL(recoveryUrl);
+        recoveryUrl = URL.createObjectURL(result.blob);
+        error = 'Не удалось сохранить аудиозапись. Скачайте её, прежде чем закрыть страницу.';
+      } else error = reason instanceof Error ? reason.message : 'Не удалось завершить запись.';
+    } finally { finishing = false; recording = false; paused = false; diarizationStatus = ''; }
   }
   function cancelRecording() {
     dialog = {
@@ -468,6 +493,10 @@
         {cancelling}
         language={dictLanguage}
         {committedText}
+        {diarization}
+        {diarizationStatus}
+        onDiarization={value => (diarization = value)}
+        onSkipDiarization={() => diarizationAbort?.abort()}
         partialText=""
         error={dictError}
         meter={meter || new WaveformMeter()}

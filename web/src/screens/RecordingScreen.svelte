@@ -1,6 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
+  import DiarizationToggle from '../diarization/DiarizationToggle.svelte';
+  export let diarization = false;
+  export let diarizationStatus = '';
+  export let onDiarization: (value: boolean) => void = () => {};
+  export let onSkipDiarization: () => void = () => {};
   import AudioWaveform from '../components/AudioWaveform.svelte';
   import { languageName } from '../speech/dictation';
   import type { WaveformMeter } from '../speech/waveform';
@@ -41,9 +46,11 @@
     const nearBottom = transcriptBody.scrollHeight - transcriptBody.scrollTop - transcriptBody.clientHeight < 48;
     transcriptBody.dataset.holdScroll = nearBottom ? '' : 'hold';
   }
-  $: statusLabel = cancelling ? 'Отмена…' : finishing ? 'Сохранение…' : paused ? 'Пауза' : 'Идёт запись';
+  $: statusLabel = cancelling ? 'Отмена…' : finishing ? (diarizationStatus || 'Сохранение…') : paused ? 'Пауза' : 'Идёт запись';
   $: langLine = language || committedText ? languageName(language) : paused ? languageName(null) : 'Ожидание речи';
   $: clockLabel = clock(seconds);
+  // Пропуск доступен только пока идёт диаризация после остановки (заметка уже сохранена).
+  $: diarizationRunning = finishing && diarizationStatus.startsWith('Разделение спикеров');
   $: committedText, partialText, autoScroll();
 </script>
 
@@ -55,6 +62,7 @@
   <div class="dictation-monitor">
   <div class="status-pill" class:paused class:finishing>
     <span class="dot"></span>{statusLabel}
+    {#if diarizationRunning}<button class="diarization-skip" on:click={onSkipDiarization}>Пропустить</button>{/if}
   </div>
   <div class="clock">{clockLabel}</div>
   <div class="language-line">
@@ -69,6 +77,7 @@
   <section class="transcript-window" aria-label="Транскрипция">
     <div class="transcript-header">
       <span>Транскрипция</span>
+      <DiarizationToggle enabled={diarization} disabled={finishing || cancelling} onToggle={onDiarization} />
       <button class="icon" aria-label="Скопировать текст" disabled={!committedText && !partialText} on:click={copyTranscript}><Icon name="content_copy" /></button>
     </div>
     <div class="transcript-body" bind:this={transcriptBody} on:scroll={holdScroll}>

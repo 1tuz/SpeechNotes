@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import Icon from '../Icon.svelte';
+  import DiarizationToggle from '../diarization/DiarizationToggle.svelte';
+  import SpeakerTranscript from '../diarization/SpeakerTranscript.svelte';
+  import { speakerMarkdown } from '../diarization/format';
+  import type { SpeakerWord } from '../diarization/core';
   import MarkdownEditor from '../markdown/MarkdownEditor.svelte';
   import AudioPlayer from '../components/AudioPlayer.svelte';
   import AiPanel from '../components/AiPanel.svelte';
@@ -36,6 +40,8 @@
   // «Авто» — один уверенно определённый язык; «Несколько языков» — прежний
   // мультиязычный проход. Режим действует на текущее распознавание.
   let languageMode: 'auto' | 'multilingual' = 'auto';
+  let diarization = false;
+  let speakerWords: SpeakerWord[] = [];
   let transcriptionAbort: AbortController | undefined;
   let alive = true;
 
@@ -106,14 +112,17 @@
       transcriptionAbort?.abort();
       return;
     }
-    transcribing = true; transcriptionResult = '';
+    transcribing = true; transcriptionResult = ''; speakerWords = [];
     transcriptionAbort = new AbortController();
     onBusyChange(1);
     try {
       const audio = note.attachment ? await attachments.get(note.attachment) : note.audio;
       if (!audio) throw new Error('Аудиозапись не найдена.');
       const { transcribeFile } = await import('../transcription');
-      transcriptionResult = await transcribeFile(audio, (value) => (transcriptionStatus = value), { languageMode, signal: transcriptionAbort.signal });
+      transcriptionResult = await transcribeFile(audio, (value) => (transcriptionStatus = value), {
+        languageMode, signal: transcriptionAbort.signal, diarization,
+        onSpeakers: words => { speakerWords = words; }, onDiarizationWarning: onError,
+      });
       transcriptionStatus = transcriptionResult ? 'Распознавание завершено' : 'Речь не обнаружена';
     } catch (reason) {
       transcriptionStatus = '';
@@ -127,7 +136,7 @@
     const next = [markdown.trimEnd(), result].filter(Boolean).join('\n\n');
     if (editorRef) editorRef.replaceText(next);
     else onUpdate('text', next);
-    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = '';
+    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = ''; speakerWords = [];
   }
   $: note.id, resetPanels();
   function resetPanels() {
@@ -135,7 +144,7 @@
     // не должны попадать в панель другой заметки.
     transcriptionAbort?.abort();
     transcriptionAbort = undefined;
-    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = '';
+    ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = ''; speakerWords = []; diarization = false;
     hasSelection = false; editorMenu = false; linkMenu = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined; }
     pendingMarkdown = null;
@@ -195,7 +204,8 @@
     {/if}
     {#if isAudio()}
       {#if isVideo()}<div class="transcription-controls"><button class="transcribe-button" on:click={transcribe}>{transcribing ? 'Отменить' : 'Распознать речь'}</button><div class="segmented lang-segmented" role="radiogroup" aria-label="Язык распознавания"><button class="segment" role="radio" aria-checked={languageMode === 'auto'} class:segment-selected={languageMode === 'auto'} on:click={() => (languageMode = 'auto')}>Авто</button><button class="segment" role="radio" aria-checked={languageMode === 'multilingual'} class:segment-selected={languageMode === 'multilingual'} on:click={() => (languageMode = 'multilingual')}>Несколько языков</button></div>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>{/if}
-      {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
+      <div class="transcription-controls"><DiarizationToggle enabled={diarization} disabled={transcribing} onToggle={value => (diarization = value)} /></div>
+      {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2>{#if diarization && speakerWords.some(w => w.speakerId !== null)}<SpeakerTranscript words={speakerWords} />{:else}<p>{transcriptionResult}</p>{/if}<button class="transcribe-button" on:click={() => insertResult(diarization && speakerWords.some(w => w.speakerId !== null) ? speakerMarkdown(speakerWords) : transcriptionResult)}>Добавить в заметку</button></section>{/if}
     {/if}
   {/if}
   <div class="md-editor">

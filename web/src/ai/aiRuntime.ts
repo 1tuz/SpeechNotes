@@ -9,7 +9,7 @@ export const AI_MODEL_FLAG = 'speechnotes-ai-model';
 
 export type AiProgress = { stage: string; percent: number | null; chunksDone?: number; chunksTotal?: number };
 
-type Pending = { resolve: (text: string) => void; reject: (reason: Error) => void };
+type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void };
 
 class AiRuntime {
   private worker: Worker | undefined;
@@ -34,7 +34,8 @@ class AiRuntime {
       const pending = this.pending.get(data.id);
       if (!pending) return;
       this.pending.delete(data.id);
-      if (data.type === 'result') pending.resolve(data.text);
+      if (data.type === 'loaded') pending.resolve({ device: data.device, dtype: data.dtype });
+      else if (data.type === 'result') pending.resolve(data.text);
       else pending.reject(new Error(data.message || 'Ошибка генерации.'));
     };
     worker.onerror = (event) => {
@@ -48,17 +49,19 @@ class AiRuntime {
   }
 
   private post<T>(message: Record<string, unknown>): Promise<T> {
+    this.cancelIdle();
     const worker = this.ensureWorker();
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
-      worker.postMessage({ ...message, id });
+      this.pending.set(id, { resolve: value => resolve(value as T), reject });
+      try { worker.postMessage({ ...message, id }); }
+      catch (error) { this.pending.delete(id); reject(error); }
     });
   }
 
   private scheduleIdleUnload() {
-    if (this.keepWarm) return;
-    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.cancelIdle();
+    if (this.keepWarm || this.pending.size || !this.worker) return;
     // Модель выгружается из памяти после минуты простоя: веса остаются в Cache API.
     this.idleTimer = setTimeout(() => this.dispose(), 60_000);
   }
@@ -81,9 +84,10 @@ class AiRuntime {
     // выгружаем (releaseIdleFileRuntime бережёт активную транскрипцию и прогрев).
     releaseIdleFileRuntime();
     this.progress = onProgress;
-    const device = await this.post<{ device: string; dtype: string }>({ type: 'load' });
-    try { localStorage.setItem(AI_MODEL_FLAG, device.dtype || 'q4'); } catch { /* признак не сохранится — веса остаются в Cache API */ }
-    this.scheduleIdleUnload();
+    try {
+      const device = await this.post<{ device: string; dtype: string }>({ type: 'load' });
+      try { localStorage.setItem(AI_MODEL_FLAG, device.dtype || 'q4'); } catch { /* веса остаются в Cache API */ }
+    } finally { this.scheduleIdleUnload(); }
   }
 
   async process(
@@ -114,7 +118,7 @@ class AiRuntime {
         reason = rejectionReason(operation, chunk, output);
         if (reason) throw new Error(`${reason} Запустите улучшение ещё раз.`);
       }
-      if (operationId === 'TITLE') return { result: cleanTitle(output), unchangedChunks: 0 };
+      if (operationId === 'TITLE') { this.scheduleIdleUnload(); return { result: cleanTitle(output), unchangedChunks: 0 }; }
       if (operationId === 'CHECKLIST') output = normalizeChecklist(output);
       if (output.trim() === chunk.trim()) unchanged += 1;
       outputs.push(output);
@@ -145,6 +149,8 @@ class AiRuntime {
 
   dispose() {
     this.cancelIdle();
+    for (const pending of this.pending.values()) pending.reject(new Error('AI runtime stopped'));
+    this.pending.clear();
     this.worker?.terminate();
     this.worker = undefined;
   }

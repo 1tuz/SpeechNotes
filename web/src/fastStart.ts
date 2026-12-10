@@ -21,9 +21,10 @@ export async function applyFastStart(on: boolean): Promise<void> {
     try {
       const cards = await modelCards();
       const installed = (id: 'speech' | 'ai' | 'ocr') => cards.find((card) => card.id === id)?.installed ?? false;
-      if (installed('speech')) await warmFileRuntime();
-      if (installed('ocr')) await preloadOcr(() => {});
-      if (installed('ai')) await preloadGemini();
+      const attempt = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (error) { console.debug('[fast-start]', error); } };
+      if (installed('speech')) await attempt(warmFileRuntime);
+      if (installed('ocr')) await attempt(() => preloadOcr(() => {}));
+      if (installed('ai')) await attempt(() => preloadGemini());
     } catch (error) { console.debug('[fast-start]', error); }
   })();
   await warming;

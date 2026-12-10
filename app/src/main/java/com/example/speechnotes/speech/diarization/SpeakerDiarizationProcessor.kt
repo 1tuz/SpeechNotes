@@ -27,6 +27,10 @@ class SpeakerDiarizationProcessor(private val context: Context) : AutoCloseable 
     private val files = kit.verifiedModelFiles()
     private val segmentation = environment.createSession(files.segmentation.absolutePath, options)
     private val embedding = environment.createSession(files.embedding.absolutePath, options)
+    // Имена входов читаются из модели, а не константой: общий с вебом экспорт
+    // pyannote зовёт вход x, ReDimNet — wav (не полагаемся на литералы).
+    private val segmentationInput = segmentation.inputNames.first()
+    private val embeddingInput = embedding.inputNames.first()
 
     /** Geometry read from the model export; constants fall back to the known pyannote-3.0 export. */
     private val windowSamples = segmentation.metadataLong("window_size", 160_000L).toInt()
@@ -109,7 +113,7 @@ class SpeakerDiarizationProcessor(private val context: Context) : AutoCloseable 
     private fun processWindow(validSamples: Int) {
         val input = OnnxTensor.createTensor(environment, FloatBuffer.wrap(window), longArrayOf(1, 1, windowSamples.toLong()))
         val masks = input.use { tensor ->
-            segmentation.run(mapOf("x" to tensor)).use { result ->
+            segmentation.run(mapOf(segmentationInput to tensor)).use { result ->
                 @Suppress("UNCHECKED_CAST")
                 SegmentationFrames.decode((result[0].value as Array<Array<FloatArray>>)[0])
             }
@@ -184,7 +188,7 @@ class SpeakerDiarizationProcessor(private val context: Context) : AutoCloseable 
     private fun runEmbedding(samples: FloatArray): FloatArray? {
         val tensor = OnnxTensor.createTensor(environment, FloatBuffer.wrap(samples), longArrayOf(1, samples.size.toLong()))
         return tensor.use {
-            embedding.run(mapOf("wav" to it)).use { result ->
+            embedding.run(mapOf(embeddingInput to it)).use { result ->
                 @Suppress("UNCHECKED_CAST")
                 (result[0].value as Array<FloatArray>)[0].copyOf()
             }
@@ -252,17 +256,39 @@ class SpeakerDiarizationProcessor(private val context: Context) : AutoCloseable 
 
         private const val EMBEDDING_DIM = 192
 
-        /** Decode on the caller's worker; neither the full file nor all its PCM is loaded at once. */
+        /**
+         * Финальное распределение спикеров: единый с веб-версией алгоритм SharedDiarization
+         * (глобальная average-linkage кластеризация) поверх OrtDiarizationBackend. Живые
+         * подписи во время записи остаются предварительными; этот проход исправляет их
+         * глобально. PCM файла собирается целиком (30-минутный лимит ≈115 МБ float),
+         * бэкенд закрывается после одной операции.
+         */
         fun processFile(
             context: Context,
             uri: Uri,
             onProgress: (Long, Long?) -> Unit = { _, _ -> },
             onPreview: (turns: List<SpeakerTurn>, coveredUntilMs: Long) -> Unit = { _, _ -> },
-        ): List<SpeakerTurn> = SpeakerDiarizationProcessor(context).use { processor ->
+        ): List<SpeakerTurn> {
+            val chunks = ArrayList<FloatArray>()
+            var total = 0L
             MediaCodecAudioDecoder(context).decode(uri, onPcm = { pcm ->
-                processor.accept(pcm, onUpdate = onPreview)
+                chunks += pcm
+                total += pcm.size
             }, onProgress = onProgress)
-            processor.finish()
+            val pcm = FloatArray(total.toInt())
+            var at = 0
+            for (chunk in chunks) { chunk.copyInto(pcm, at); at += chunk.size }
+            chunks.clear()
+            val files = SpeakerDiarizationModelKit(context).verifiedModelFiles()
+            OrtDiarizationBackend(files.segmentation.absolutePath, files.embedding.absolutePath).use { backend ->
+                return SharedDiarization.run(pcm, backend).map { turn ->
+                    SpeakerTurn(
+                        startMs = (turn.start * 1_000).toLong(),
+                        endMs = (turn.end * 1_000).toLong(),
+                        speakerId = turn.speakerId,
+                    )
+                }
+            }
         }
     }
 }

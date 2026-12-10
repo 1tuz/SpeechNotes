@@ -13,8 +13,8 @@
 - [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B), [LiteRT вариант mixed48_h1024](https://huggingface.co/litert-community/Qwen3.5-0.8B): Apache-2.0. Приложение загружает файл из ревизии `7c656dc9e84b135df6b702e54fbe14a05c67abb8` с проверкой SHA-256.
 - [EmbeddingGemma 2 Text 270M LiteRT](https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm): Apache-2.0. Приложение загружает файл из ревизии `8c9f652` с проверкой SHA-256.
 - [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), Android runtime версии `0.20.1`: Apache-2.0.
-- [pyannote segmentation-3.0 (int8)](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0): лицензия на карточке модели не объявлена; исходная модель [pyannote/segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) — MIT.
-- [ReDimNet2 B3](https://huggingface.co/s1lvrn0/whiscribe-diarization): MIT.
+- [pyannote segmentation-3.0 (FP32 ONNX)](https://huggingface.co/s1lvrn0/whiscribe-diarization): MIT (см. LICENSE-pyannote в репозитории модели; исходная модель [pyannote/segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) — MIT). Файл `pyannote-segmentation-3.0.onnx` из ревизии `ed1139a` с проверкой SHA-256; общий артефакт для Android и веб-версии (INT8-конверсии не исполняются на Android ORT 1.22.0).
+- [ReDimNet2 B3](https://huggingface.co/s1lvrn0/whiscribe-diarization): MIT (см. LICENSE-redimnet2). Файл `redimnet2-b3-vox2-lm.onnx` из ревизии `ed1139a` с проверкой SHA-256, общий артефакт для Android и веб-версии.
 
 Модели разделения спикеров скачиваются приложением и не входят в APK.
 

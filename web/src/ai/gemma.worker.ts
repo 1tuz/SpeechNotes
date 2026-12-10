@@ -67,6 +67,8 @@ async function load(onProgress: (stage: string, percent: number | null) => void)
   return loadingPromise;
 }
 let lastDtype = 'q4';
+let warmed = false;
+let requests: Promise<void> = Promise.resolve();
 
 type RunRequest = {
   id: number;
@@ -75,34 +77,46 @@ type RunRequest = {
 };
 
 onmessage = async ({ data }: { data: RunRequest & { type: 'load' | 'run' | 'unload' } }) => {
-  try {
-    if (data.type === 'load') {
-      const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
-      postMessage({ type: 'ready', device, dtype });
-    } else if (data.type === 'run') {
-      const request = data as RunRequest;
-      const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
-      postMessage({ type: 'ready', device, dtype });
-      const output = await (generator as any)(request.messages, {
-        do_sample: false,
-        max_new_tokens: request.maxNewTokens,
-        return_full_text: false,
-      });
-      // В v4 pipeline возвращает chat-формат: [{role, content}, …] — берём ответ ассистента.
-      const generated = output?.[0]?.generated_text;
-      let text = '';
-      if (typeof generated === 'string') text = generated;
-      else if (Array.isArray(generated)) {
-        const last = generated[generated.length - 1];
-        text = typeof last === 'string' ? last : String(last?.content ?? '');
-      } else text = String(generated?.content ?? generated ?? '');
-      postMessage({ type: 'result', id: request.id, text });
-    } else if (data.type === 'unload') {
-      generator = undefined;
-      loadingPromise = undefined;
-      postMessage({ type: 'unloaded' });
+  // Запросы сериализуются: load/run/unload не пересекаются и не выгружают модель
+  // между активными операциями.
+  requests = requests.then(async () => {
+    try {
+      if (data.type === 'load') {
+        const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
+        if (!warmed) {
+          postMessage({ type: 'progress', stage: 'Прогрев модели', percent: null });
+          // Реальный однотокенный прогрев компиляции графа — без пользовательских данных.
+          await (generator as any)([{ role: 'user', content: 'OK' }], { do_sample: false, max_new_tokens: 1, return_full_text: false });
+          warmed = true;
+        }
+        postMessage({ type: 'loaded', id: data.id, device, dtype });
+      } else if (data.type === 'run') {
+        const request = data as RunRequest;
+        const { device, dtype } = await load((stage, percent) => postMessage({ type: 'progress', stage, percent }));
+        postMessage({ type: 'ready', device, dtype });
+        const output = await (generator as any)(request.messages, {
+          do_sample: false,
+          max_new_tokens: request.maxNewTokens,
+          return_full_text: false,
+        });
+        // В v4 pipeline возвращает chat-формат: [{role, content}, …] — берём ответ ассистента.
+        const generated = output?.[0]?.generated_text;
+        let text = '';
+        if (typeof generated === 'string') text = generated;
+        else if (Array.isArray(generated)) {
+          const last = generated[generated.length - 1];
+          text = typeof last === 'string' ? last : String(last?.content ?? '');
+        } else text = String(generated?.content ?? generated ?? '');
+        postMessage({ type: 'result', id: request.id, text });
+      } else if (data.type === 'unload') {
+        await generator?.dispose();
+        generator = undefined;
+        loadingPromise = undefined;
+        warmed = false;
+        postMessage({ type: 'unloaded', id: data.id });
+      }
+    } catch (error) {
+      postMessage({ type: 'error', id: data.id, message: String((error as Error)?.message || error) });
     }
-  } catch (error) {
-    postMessage({ type: 'error', message: String((error as Error)?.message || error) });
-  }
+  });
 };

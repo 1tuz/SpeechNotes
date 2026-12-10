@@ -275,7 +275,7 @@ export class DictationController {
     await db.drafts.delete(this.draftId).catch(() => {});
   }
 
-  async stop(): Promise<{ blob: Blob; seconds: number; transcript: string }> {
+  async stop(): Promise<{ blob: Blob; seconds: number; transcript: string; words: Word[] }> {
     this.stopped = true;
     const recorder = this.recorder;
     await new Promise<void>((resolve) => {
@@ -310,7 +310,7 @@ export class DictationController {
     await this.removeDraftFile();
     await db.drafts.delete(this.draftId).catch(() => {});
     await this.cleanupMedia();
-    return { blob, seconds: this.speechSamples / 16000, transcript: this.transcript() };
+    return { blob, seconds: this.speechSamples / 16000, transcript: this.transcript(), words: this.words.slice() };
   }
 
   static async restoreDrafts(): Promise<Array<{ id: string; startedAt: number; blob: Blob }>> {
