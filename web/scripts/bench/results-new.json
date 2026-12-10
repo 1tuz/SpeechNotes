@@ -1,0 +1,241 @@
+{
+  "coi": {
+    "isolated": true,
+    "cores": 10
+  },
+  "results": [
+    {
+      "file": "speech-8.7s.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Загрузка en-ru-uk.tzf: 41%",
+        "Проверка модели en-ru-uk.tzf…",
+        "Распознавание завершено"
+      ],
+      "result": "Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow.",
+      "resultLength": 135,
+      "diagnostics": {
+        "warm": false,
+        "seconds": 8.7245,
+        "languages": "en",
+        "detected": "en",
+        "resultLanguage": "en",
+        "decodeMs": 57,
+        "prepareMs": 4268,
+        "totalMs": 4637,
+        "rtf": 0.035694882228207915
+      },
+      "wallSec": 6.261,
+      "workerConstructs": 2,
+      "readyThreads": 4
+    },
+    {
+      "file": "speech-8.7s.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": false,
+      "statusSeen": [
+        "Распознавание завершено"
+      ],
+      "result": "Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow.",
+      "resultLength": 135,
+      "diagnostics": {
+        "warm": true,
+        "seconds": 8.7245,
+        "languages": "en",
+        "detected": "en",
+        "resultLanguage": "en",
+        "decodeMs": 8,
+        "prepareMs": 205,
+        "totalMs": 497,
+        "rtf": 0.03248552925669093
+      },
+      "wallSec": 2.015,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "ru-long.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Распознавание завершено"
+      ],
+      "result": "Проверка распознавания речи в новых условиях. Мы записываем длинный фрагмент, чтобы измерить скорость обработки звука. Движок работает полностью оффлайн, прямо в браузере пользователя. Никакие данные не отправляются на внешние серверы и не покидают устройство. С расшифровками сохраняются в локальном хранилище приложения. Так можно безопасно диктовать личные мысли, списки делай планы на день.",
+      "resultLength": 394,
+      "diagnostics": {
+        "warm": true,
+        "seconds": 25.385875,
+        "languages": "ru",
+        "detected": "ru",
+        "resultLanguage": "ru",
+        "decodeMs": 11,
+        "prepareMs": 551,
+        "totalMs": 1250,
+        "rtf": 0.02706386917921876
+      },
+      "wallSec": 2.027,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "ru-long.wav",
+      "mode": "multilingual",
+      "uiHasLanguageMode": false,
+      "statusSeen": [
+        "Распознавание завершено"
+      ],
+      "result": "Проверка распознавания речи в новых условиях. Мы записываем длинный фрагмент, чтобы измерить скорость обработки звука. Движок работает полностью оффлайн, прямо в браузере пользователя. Никакие данные не отправляются на внешние серверы и не покидают устройство. С расшифровками сохраняются в локальном хранилище приложения. Так можно безопасно диктовать личные мысли, списки делай планы на день.",
+      "resultLength": 394,
+      "diagnostics": {
+        "warm": true,
+        "seconds": 25.385875,
+        "languages": "ru",
+        "detected": "ru",
+        "resultLanguage": "ru",
+        "decodeMs": 23,
+        "prepareMs": 553,
+        "totalMs": 1243,
+        "rtf": 0.02626421188948578
+      },
+      "wallSec": 2.036,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "uk-long.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Распознавание завершено"
+      ],
+      "result": "Перевіряємо розпізнавання мовлення у нових умовах. Ми записуємо довгий фрагмент, щоб виміряти швидкість обробки звуку. Руші працює повністю офлайн, просто у браузері користувача. Жодні дані не надсилаються на зовнішні сервери і не залишають пристрій. Нотатки з розшифровками зберігаються у локальному сховищі застосунку. Так можна безпечно диктувати особисті думки, списки справ і плани на день.",
+      "resultLength": 395,
+      "diagnostics": {
+        "warm": true,
+        "seconds": 28.952375,
+        "languages": "uk",
+        "detected": "uk",
+        "resultLanguage": "uk",
+        "decodeMs": 22,
+        "prepareMs": 640,
+        "totalMs": 1385,
+        "rtf": 0.024941649864648373
+      },
+      "wallSec": 2.04,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "en-long.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Распознавание аудио: 64%",
+        "Распознавание завершено"
+      ],
+      "diagnostics": {
+        "warm": true,
+        "seconds": 27.4783125,
+        "languages": "en",
+        "detected": "en",
+        "resultLanguage": "en",
+        "decodeMs": 17,
+        "prepareMs": 611,
+        "totalMs": 2064,
+        "rtf": 0.05221936390744517
+      },
+      "result": "We record a longer fragment to measure the audio processing speed. The engine runs completely offline, right inside the user drop. No data is sent to external servers, and nothing leaves the device. Nosewith grand grips are stored in the Absolstorage. This makes it safe to dictate personal thoughts, task lists in plan for the day...",
+      "resultLength": 334,
+      "wallSec": 4.047,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "mixed-ru-en-uk.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Распознавание аудио: 42%",
+        "Распознавание завершено"
+      ],
+      "diagnostics": {
+        "warm": true,
+        "seconds": 34.791,
+        "languages": "ru,en,uk",
+        "detected": null,
+        "resultLanguage": "ru",
+        "decodeMs": 25,
+        "prepareMs": 282,
+        "totalMs": 2900,
+        "rtf": 0.07451409847374327
+      },
+      "result": "Сегодня мы тестируем новый движок распознавания. Он работает прямо в браузере, без интернета и без сервера. Заметки сохраняются локально на устройстве. Testing speech recognition. Перевіряємо розпізнавання мовлення. Цей руший працює просто у браузері, без інтернету і без сервера. Но татка сберегается локально на пристрое.",
+      "resultLength": 323,
+      "wallSec": 4.048,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "speech-87s.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Распознавание аудио: 60% · осталось ≈1 с",
+        "Распознавание завершено"
+      ],
+      "diagnostics": {
+        "warm": true,
+        "seconds": 87.245,
+        "languages": "en",
+        "detected": "en",
+        "resultLanguage": "en",
+        "decodeMs": 64,
+        "prepareMs": 678,
+        "totalMs": 2839,
+        "rtf": 0.02402154851280878
+      },
+      "result": "Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow.",
+      "resultLength": 1359,
+      "wallSec": 4.045,
+      "workerConstructs": 1,
+      "readyThreads": null
+    },
+    {
+      "file": "long-20m.wav",
+      "mode": "auto",
+      "uiHasLanguageMode": true,
+      "statusSeen": [
+        "Язык не определён · распознавание…",
+        "Распознавание аудио: 5%",
+        "Распознавание аудио: 15% · осталось ≈26 с",
+        "Распознавание аудио: 25% · осталось ≈20 с",
+        "Распознавание аудио: 35% · осталось ≈16 с",
+        "Распознавание аудио: 45% · осталось ≈13 с",
+        "Распознавание аудио: 55% · осталось ≈10 с",
+        "Распознавание аудио: 65% · осталось ≈8 с",
+        "Распознавание аудио: 75% · осталось ≈5 с",
+        "Распознавание аудио: 85% · осталось ≈3 с",
+        "Распознавание аудио: 95% · осталось ≈1 с",
+        "Распознавание завершено"
+      ],
+      "diagnostics": {
+        "warm": true,
+        "seconds": 1234.49,
+        "languages": "ru,en,uk",
+        "detected": null,
+        "resultLanguage": "en",
+        "decodeMs": 865,
+        "prepareMs": 302,
+        "totalMs": 22178,
+        "rtf": 0.017018914693517163
+      },
+      "result": "Hello, I am recording a voice note on this android phone. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow. Hello, I am recording a voice note on this android phone. The weather is nice today. I need to remember to buy milk and bread tomorrow.",
+      "resultLength": 2641,
+      "wallSec": 24.192,
+      "workerConstructs": 1,
+      "readyThreads": null
+    }
+  ],
+  "benchLog": []
+}

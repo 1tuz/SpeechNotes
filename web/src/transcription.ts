@@ -73,40 +73,311 @@ export async function detectLanguage(pcm: Float32Array, model: ArrayBuffer): Pro
     worker.postMessage({type:'init', wasm, model}, [wasm, model]);
   });
 }
-export async function transcribeFile(blob: Blob, status: (text: string) => void): Promise<string> {
-  status('Подготовка моделей…');
-  const wasmResponse = await fetch(`${import.meta.env.BASE_URL}asr/tinyasr.wasm`);
-  if (!wasmResponse.ok) throw new Error('Не удалось загрузить движок распознавания.');
-  const wasm = await wasmResponse.arrayBuffer();
-  const asr = await modelFile(models[0], status);
-  const vad = await modelFile(models[1], status);
-  const lid = await modelFile(models[2], status);
-  status('Декодирование аудио…');
-  const context = new AudioContext();
-  let decoded: AudioBuffer;
-  try { decoded = await context.decodeAudioData(await blob.arrayBuffer()); }
-  catch { throw new Error('Браузер не поддерживает аудиокодек этого файла. Попробуйте WAV, MP3 или M4A.'); }
-  finally { await context.close(); }
-  if (decoded.duration > 1800) throw new Error('Для этой версии выберите запись короче 30 минут.');
-  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
-  const source = offline.createBufferSource(); source.buffer = decoded; source.connect(offline.destination); source.start();
-  const pcm = (await offline.startRendering()).getChannelData(0).slice();
-  status('Определение языка…');
-  const detected = pcm.length >= 32000 ? await detectLanguage(pcm, lid) : null;
-  status(detected ? `Язык: ${{ru:'Русский',en:'English',uk:'Українська'}[detected as 'ru'|'en'|'uk']} · подготовка распознавания…` : 'Язык не определён · подготовка распознавания…');
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./speech/tinyasr.worker.js', import.meta.url), { type: 'module' });
-    const words: Word[] = [];
-    const fail = (message: string) => { worker.terminate(); reject(new Error(message)); };
-    worker.onerror = event => fail(event.message || 'Ошибка движка распознавания.');
-    worker.onmessage = ({ data }) => {
-      if (data.type === 'error') { fail(data.text); return; }
-      if (data.type === 'ready') worker.postMessage({type:'model', file:models[0].name, buf:asr}, [asr]);
-      else if (data.type === 'loaded') { status('Распознавание аудио…'); worker.postMessage({type:'file', file:models[0].name, langs:'ru,en,uk', x:pcm}, [pcm.buffer]); }
-      else if (data.type === 'events') { for (const e of data.ev) if (e.type === 'commit') words.push(...e.words); }
-      else if (data.type === 'progress') status(`Распознавание аудио: ${Math.round(data.done * 100)}%`);
-      else if (data.type === 'filedone') { worker.terminate(); resolve(transcriptWords(words)); }
+
+// Движок распознавания: relaxed-SIMD сборка (int8 dot product для int4-слоёв,
+// те же результаты) там, где браузер её поддерживает, иначе plain SIMD128; при
+// crossOriginIsolated — многопоточная сборка (SharedArrayBuffer + helper-воркеры,
+// их источник в asr/tinyasr-helper.js), иначе один поток. До 4 потоков на всех
+// совместимых устройствах, без разделения мобильных и десктопных.
+export type AsrEngine = { wasm: ArrayBuffer; mt: ArrayBuffer | null; helper: string | null; threads: number };
+
+export async function loadAsrEngine(): Promise<AsrEngine> {
+  const base = `${import.meta.env.BASE_URL}asr/`;
+  const pick = async (name: string): Promise<ArrayBuffer | null> => {
+    const response = await fetch(`${base}${name}`).catch(() => null);
+    if (!response?.ok) return null;
+    const bytes = await response.arrayBuffer();
+    return WebAssembly.validate(bytes) ? bytes : null;
+  };
+  const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  let mt: ArrayBuffer | null = null;
+  let helper: string | null = null;
+  if (threads > 1) {
+    const mtWasm = (await pick('tinyasr-mt-relaxed.wasm')) ?? (await pick('tinyasr-mt.wasm'));
+    if (mtWasm) {
+      const response = await fetch(`${base}tinyasr-helper.js`).catch(() => null);
+      if (response?.ok) { helper = await response.text(); mt = mtWasm; }
+    }
+  }
+  const wasm = (await pick('tinyasr-relaxed.wasm')) ?? (await pick('tinyasr.wasm'));
+  if (!wasm) throw new Error('Не удалось загрузить движок распознавания.');
+  return { wasm, mt, helper, threads };
+}
+
+// Файловый рантайм распознавания. Диктовка продолжает жить своим циклом; здесь —
+// переиспользуемый воркер с очередью задач: повторный файл не загружает и не
+// хеширует ASR/VAD заново, пока рантайм жив.
+const FILE_IDLE_MS = 60_000;
+const FILE_LANGS = 'ru,en,uk';
+let fileWorker: Worker | undefined;
+let fileIdle: ReturnType<typeof setTimeout> | undefined;
+let fileQueue: Promise<void> = Promise.resolve();
+let fileJobActive = false;
+let fileKeepWarm = false;
+
+export function abortError(): Error {
+  const error = new Error('Распознавание отменено.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function dropFileWorker(worker = fileWorker) {
+  if (!worker) return;
+  worker.terminate();
+  if (fileWorker === worker) {
+    fileWorker = undefined;
+    if (fileIdle !== undefined) clearTimeout(fileIdle);
+    fileIdle = undefined;
+  }
+}
+
+// «Быстрый запуск моделей»: пока настройка активна, прогретый рантайм не
+// выгружается по тайм-ауту. При выключении тайм-аут возвращается.
+export function setFileRuntimeKeepWarm(on: boolean): void {
+  fileKeepWarm = on;
+  if (fileJobActive) return;
+  if (on) {
+    if (fileIdle !== undefined) { clearTimeout(fileIdle); fileIdle = undefined; }
+  } else if (fileWorker && fileIdle === undefined) {
+    fileIdle = setTimeout(() => dropFileWorker(fileWorker), FILE_IDLE_MS);
+  }
+}
+
+// Выгрузка простаивающего файлового воркера перед другими тяжёлыми задачами
+// (диктовка, OCR, Gemma). Активную транскрипцию и прогрев («Быстрый запуск»)
+// не трогаем: убитый посреди работы воркер ломал бы текущую операцию.
+export function releaseIdleFileRuntime(): void {
+  if (fileKeepWarm || fileJobActive) return;
+  dropFileWorker();
+}
+
+// Полный сброс файлового рантайма: удаление моделей в настройках делает
+// прогретую копию устаревшей.
+export function resetFileRuntime(): void { dropFileWorker(); }
+
+// Прогрев файлового рантайма («Быстрый запуск моделей»): движок и модели
+// ASR/VAD загружены и готовы к приёму файла.
+export async function warmFileRuntime(): Promise<void> { await getFileWorker(() => {}); }
+
+async function getFileWorker(status: (text: string) => void): Promise<Worker> {
+  if (fileIdle !== undefined) { clearTimeout(fileIdle); fileIdle = undefined; }
+  if (fileWorker) return fileWorker;
+  const [engine, asr, vad] = await Promise.all([
+    loadAsrEngine(),
+    modelFile(models[0], status),
+    modelFile(models[1], status),
+  ]);
+  const worker = new Worker(new URL('./speech/tinyasr.worker.js', import.meta.url), { type: 'module' });
+  await new Promise<void>((resolve, reject) => {
+    const fail = (message: string) => {
+      clearTimeout(timer); dropFileWorker(worker); reject(new Error(message));
     };
-    worker.postMessage({type:'init', wasm, vad}, [wasm, vad]);
+    const timer = setTimeout(() => fail('Движок не ответил при загрузке.'), 60_000);
+    worker.onerror = e => fail(e.message || 'Ошибка движка распознавания.');
+    worker.onmessageerror = () => fail('Ошибка сообщения движка.');
+    worker.onmessage = ({ data }) => {
+      try {
+        if (data.type === 'error') fail(data.text);
+        else if (data.type === 'ready') worker.postMessage({type:'model', file:models[0].name, buf:asr}, [asr]);
+        else if (data.type === 'loaded') { clearTimeout(timer); resolve(); }
+      } catch (e) { fail(String(e)); }
+    };
+    try { worker.postMessage({type:'init', wasm: engine.wasm, vad, mt: engine.mt, threads: engine.threads, helper: engine.helper}, [engine.wasm, vad].concat(engine.mt ? [engine.mt] : [])); }
+    catch (e) { fail(String(e)); }
   });
+  fileWorker = worker;
+  worker.onmessage = null;
+  worker.onerror = () => dropFileWorker(worker);
+  worker.onmessageerror = () => dropFileWorker(worker);
+  if (!fileKeepWarm) fileIdle = setTimeout(() => dropFileWorker(worker), FILE_IDLE_MS);
+  return worker;
+}
+
+async function decodeFilePcm(blob: Blob): Promise<Float32Array<ArrayBuffer>> {
+  // decodeAudioData приводит звук к частоте контекста: сначала пробуем 16 кГц
+  // OfflineAudioContext, чтобы не держать буфер с частотой устройства в памяти.
+  let decoded: AudioBuffer;
+  try {
+    const context = new OfflineAudioContext(1, 1, 16000);
+    decoded = await context.decodeAudioData(await blob.arrayBuffer());
+  } catch {
+    const context = new AudioContext();
+    try { decoded = await context.decodeAudioData(await blob.arrayBuffer()); }
+    catch { throw new Error('Браузер не поддерживает аудиокодек этого файла. Попробуйте WAV, MP3 или M4A.'); }
+    finally { await context.close(); }
+  }
+  if (decoded.duration > 1800) throw new Error('Для этой версии выберите запись короче 30 минут.');
+  if (decoded.sampleRate === 16000 && decoded.numberOfChannels === 1) return decoded.getChannelData(0).slice();
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
+  const source = offline.createBufferSource();
+  source.buffer = decoded; source.connect(offline.destination); source.start();
+  // Одна необходимая JS-копия на границе владения AudioBuffer; буфер уходит в ASR через transfer.
+  return (await offline.startRendering()).getChannelData(0).slice();
+}
+
+// Согласие окон LID: все непустые голоса равны первому. Согласие нескольких
+// выборок — оптимизация (один языковой проход), а не гарантия отсутствия
+// переключений языка внутри записи.
+export function lidAgrees(votes: (string | null)[]): boolean {
+  return votes.length > 0 && votes[0] !== null && votes.every(v => v === votes[0]);
+}
+
+// Одна инстанс TinyLID проверяет до трёх разнесённых фрагментов записи.
+async function detectFileLanguages(pcm: Float32Array, model: ArrayBuffer, signal?: AbortSignal): Promise<string | null> {
+  if (pcm.length < 32000) return null;
+  if (signal?.aborted) throw abortError();
+  const response = await fetch(`${import.meta.env.BASE_URL}asr/tinylid.wasm`);
+  if (!response.ok) throw new Error('Не удалось загрузить определение языка.');
+  const wasm = await response.arrayBuffer();
+  const windowSize = Math.min(160000, Math.max(32000, Math.floor(pcm.length / 3)));
+  const starts = pcm.length >= windowSize * 3
+    ? [0, Math.floor((pcm.length - windowSize) / 2), pcm.length - windowSize]
+    : pcm.length >= windowSize * 2 ? [0, pcm.length - windowSize] : [0];
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./speech/tinylid.worker.js', import.meta.url), {type:'module'});
+    let languages: string[] = [], index = 0;
+    const votes: (string | null)[] = [];
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(lidAgrees(votes) ? (votes[0] as string) : null);
+    };
+    const timer = setTimeout(() => finish(new Error('TinyLID timeout')), 30_000);
+    const onAbort = () => finish(abortError());
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const next = () => {
+      const sample = pcm.slice(starts[index], starts[index] + windowSize);
+      worker.postMessage({type:'predict', id:index + 1, x:sample}, [sample.buffer]);
+    };
+    worker.onerror = e => finish(new Error(e.message));
+    worker.onmessageerror = () => finish(new Error('TinyLID message error'));
+    worker.onmessage = ({data}) => {
+      try {
+        if (data.type === 'ready') { languages = data.langs; next(); }
+        else if (data.type === 'probs' && data.id === index + 1) {
+          votes.push(data.probs ? selectLanguage(languages, data.probs) : null);
+          if (++index === starts.length || !votes[index - 1] || votes[index - 1] !== votes[0]) finish();
+          else next();
+        }
+      } catch (e) { finish(new Error(String(e))); }
+    };
+    try { worker.postMessage({type:'init', wasm, model}, [wasm, model]); }
+    catch (e) { finish(new Error(String(e))); }
+  });
+}
+
+// Минимум событий прогресса, после которого прогресс считается устойчивым и
+// оценку оставшегося времени можно показывать.
+const PROGRESS_STEADY_COUNT = 3;
+
+// Процент и оценка остатка по средней скорости. Чистая функция — для тестов.
+export function fileProgressStatus(done: number, elapsedMs: number, steady: boolean): string {
+  const percent = Math.min(100, Math.round(done * 100));
+  if (!steady || done <= 0 || done >= 1) return `Распознавание аудио: ${percent}%`;
+  const remaining = Math.max(0, Math.round(elapsedMs / done * (1 - done) / 1000));
+  return `Распознавание аудио: ${percent}% · осталось ≈${remaining >= 60 ? `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : `${remaining} с`}`;
+}
+
+function runFile(worker: Worker, pcm: Float32Array<ArrayBuffer>, langs: string, status: (text: string) => void, signal?: AbortSignal): Promise<{ text: string; rtf: number; lang: string | null }> {
+  if (fileWorker !== worker) return Promise.reject(new Error('Движок распознавания остановлен. Повторите попытку.'));
+  return new Promise((resolve, reject) => {
+    const words: Word[] = [];
+    const started = performance.now();
+    let events = 0;
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
+    const fail = (error: string | Error) => {
+      cleanup(); dropFileWorker(worker);
+      reject(error instanceof Error ? error : new Error(error));
+    };
+    // Отмена синхронного WASM-цикла = terminate() и сброс рантайма: занятый
+    // воркер не читает сообщений, ждать его ответа бессмысленно.
+    const onAbort = () => fail(abortError());
+    signal?.addEventListener('abort', onAbort, { once: true });
+    worker.onerror = e => fail(e.message || 'Ошибка движка распознавания.');
+    worker.onmessageerror = () => fail('Ошибка сообщения движка.');
+    worker.onmessage = ({data}) => {
+      try {
+        if (data.type === 'error') fail(data.text);
+        else if (data.type === 'events') { for (const e of data.ev) if (e.type === 'commit') words.push(...e.words); }
+        else if (data.type === 'progress') {
+          events += 1;
+          status(fileProgressStatus(data.done, performance.now() - started, events >= PROGRESS_STEADY_COUNT));
+        }
+        else if (data.type === 'filedone') {
+          cleanup();
+          worker.onmessage = null;
+          worker.onerror = () => dropFileWorker(worker);
+          worker.onmessageerror = () => dropFileWorker(worker);
+          resolve({text:transcriptWords(words), rtf:data.rtf, lang:data.lang ?? null});
+        }
+      } catch (e) { fail(String(e)); }
+    };
+    try { worker.postMessage({type:'file', file:models[0].name, langs, x:pcm}, [pcm.buffer]); }
+    catch (e) { fail(String(e)); }
+  });
+}
+
+export type FileTranscriptionOptions = { languageMode?: 'auto' | 'multilingual'; signal?: AbortSignal };
+
+// Политика языка: при уверенном определении одного языка («Авто») мультиязычный
+// проход сжимается до одного прохода; «Несколько языков» всегда ru,en,uk — как
+// раньше. Режим languageMode: 'multilingual' не ограничивает язык.
+export function fileLangsFor(detected: string | null, mode: FileTranscriptionOptions['languageMode']): string {
+  return detected && mode !== 'multilingual' ? detected : FILE_LANGS;
+}
+
+export function transcribeFile(blob: Blob, status: (text: string) => void, options: FileTranscriptionOptions = {}): Promise<string> {
+  // Один файл за раз: не копим полные PCM-буферы и не смешиваем события воркеров.
+  const signal = options.signal;
+  const throwIfAborted = () => { if (signal?.aborted) throw abortError(); };
+  const job = fileQueue.then(async () => {
+    const started = performance.now();
+    const warm = !!fileWorker;
+    fileJobActive = true;
+    if (fileIdle !== undefined) { clearTimeout(fileIdle); fileIdle = undefined; }
+    let seconds = 0;
+    try {
+      throwIfAborted();
+      status('Декодирование аудио…');
+      const pcm = await decodeFilePcm(blob);
+      seconds = pcm.length / 16000;
+      throwIfAborted();
+      const decodedAt = performance.now();
+      status('Подготовка моделей и определение языка…');
+      // Декодирование и подготовка моделей не пересекаются: ниже пик памяти на
+      // телефоне. LID и инициализация ASR после декодирования перекрываются.
+      const [asrResult, lidResult] = await Promise.allSettled([
+        getFileWorker(status),
+        pcm.length >= 32000 ? modelFile(models[2], () => {}).then(lid => detectFileLanguages(pcm, lid, signal)) : Promise.resolve(null),
+      ]);
+      throwIfAborted();
+      if (asrResult.status === 'rejected') throw asrResult.reason;
+      const detected = lidResult.status === 'fulfilled' ? lidResult.value : null;
+      const langs = fileLangsFor(detected, options.languageMode);
+      const preparedAt = performance.now();
+      status(detected ? `Язык: ${{ru:'Русский',en:'English',uk:'Українська'}[detected as 'ru'|'en'|'uk']} · распознавание…` : 'Язык не определён · распознавание…');
+      const result = await runFile(asrResult.value, pcm, langs, status, signal);
+      // В диагностике нет аудио и текста заметки. RTF — без декодирования и подготовки моделей.
+      console.debug('[file-asr]', { warm, seconds, languages: langs, detected, resultLanguage: result.lang,
+        decodeMs: Math.round(decodedAt - started), prepareMs: Math.round(preparedAt - decodedAt), totalMs: Math.round(performance.now() - started), rtf: result.rtf });
+      return result.text;
+    } catch (error) {
+      dropFileWorker();
+      throw error;
+    } finally {
+      fileJobActive = false;
+      // Линейная память WASM не уменьшается: после файлов от 10 минут не
+      // удерживаем раздутый рантайм резидентным даже при активном прогреве.
+      if (seconds >= 600) dropFileWorker();
+      else if (fileWorker && !fileKeepWarm) {
+        const worker = fileWorker;
+        if (fileIdle !== undefined) clearTimeout(fileIdle);
+        fileIdle = setTimeout(() => dropFileWorker(worker), FILE_IDLE_MS);
+      }
+    }
+  });
+  fileQueue = job.then(() => {}, () => {});
+  return job;
 }

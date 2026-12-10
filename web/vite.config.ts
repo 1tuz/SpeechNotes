@@ -26,21 +26,20 @@ export default defineConfig({
     // ручным применением обновления (двойной reload).
     injectRegister: false,
     manifest: { lang: 'ru', name: 'Speech Notes', short_name: 'Speech Notes', start_url: './', display: 'standalone', background_color: '#f7f9fa', theme_color: '#f7f9fa', version: pkg.version, icons: [{src:'icon-192.png', sizes:'192x192', type:'image/png'}] },
-    // Runtime-кэши OCR/ASR: имя v2 после отравления v1 у части браузеров —
-    // CacheFirst без проверки статуса закэшировал ошибочный ответ, и worker
-    // переставал запускаться (симптом «OCR worker failed»). cacheableResponse
-    // [200] не даёт кэшировать сбои, смена имени отбрасывает старый кэш.
-    // Файлы /ocr/runtime/ (ORT glue+binary для OCR) не должны перехватываться
-    // SW никаким маршрутом: в Firefox перехваченный динамический import()
-    // внутри worker'а падает («unexpected error») — они грузятся по сети с
-    // обычным HTTP-кэшем, поэтому .mjs не включён в globPatterns, а .wasm
-    // исключён из precache через globIgnores.
-    workbox: { globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'], globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm', '**/ocr/runtime/*.wasm'], cleanupOutdatedCaches: true,
-      // prompt-режим генерирует SW без clientsClaim: после SKIP_WAITING новый воркер
-      // активируется, но не берёт под контроль живые страницы, и controllerchange
-      // не срабатывает. claim даёт перезагрузку по controllerchange; резервный путь —
-      // statechange→activated в src/web-updates.ts.
-      clientsClaim: true,
-      runtimeCaching: [{ urlPattern: ({url}) => url.origin === self.location.origin && /\/assets\/(worker-entry-|dist-|ort-wasm-)/.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'ocr-runtime-v2', cacheableResponse: { statuses: [200] } } }] },
+    // Кастомный SW (src/sw.ts) вместо generateSW: генератор не умеет добавлять к
+    // ответу навигации заголовки COOP/COEP, а без crossOriginIsolated недоступен
+    // SharedArrayBuffer и многопоточный TinyASR. Обработчики маршрутов, cleanup
+    // старых кэшей и SKIP_WAITING/clientsClaim — в самом src/sw.ts; src/web-updates.ts
+    // (цикл обновления) не меняется.
+    strategies: 'injectManifest',
+    srcDir: 'src',
+    filename: 'sw.ts',
+    injectManifest: {
+      globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'],
+      // Файлы /ocr/runtime/ (ORT glue+binary для OCR) не попадают в precache:
+      // в Firefox перехваченный динамический import() внутри worker'а падает
+      // («unexpected error») — их кэширует runtime-маршрут в src/sw.ts (v2).
+      globIgnores: ['**/worker-entry-*.js', '**/dist-*.js', '**/ort-wasm-*.wasm', '**/ocr/runtime/*.wasm'],
+    },
   })],
 });

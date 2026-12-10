@@ -3,8 +3,8 @@
 // Gemma — в Cache API Transformers.js (одна копия, без дублей).
 import { db } from '../db';
 import { attachments } from '../attachments';
-import { models as asrModels, modelFile } from '../transcription';
-import { AI_MODEL_FLAG } from '../ai/aiRuntime';
+import { models as asrModels, modelFile, resetFileRuntime } from '../transcription';
+import { AI_MODEL_FLAG, aiRuntime } from '../ai/aiRuntime';
 
 export type ModelCard = {
   id: 'speech' | 'ai' | 'ocr';
@@ -115,23 +115,65 @@ export async function modelCards(): Promise<ModelCard[]> {
   ];
 }
 
+// Структурированный статус скачивания для менеджера моделей: имя этапа без имён
+// внутренних файлов и агрегированный процент (null — метрики нет, показывается
+// неопределённая шкала).
+export type ModelDownloadStatus = { label: string; percent: number | null };
+
 // Скачивание по требованию из менеджера моделей: те же функции, что использует первая операция.
-export async function downloadModel(id: ModelCard['id'], onStatus: (text: string) => void): Promise<void> {
+export async function downloadModel(id: ModelCard['id'], onStatus: (status: ModelDownloadStatus) => void): Promise<void> {
   if (id === 'speech') {
-    for (const model of asrModels) await modelFile(model, onStatus);
-    onStatus('Готово');
+    // modelFile шлёт текстовые статусы с именами файлов; для карточки разбираем их
+    // и сводим в байт-взвешенный процент по трём файлам пака.
+    const weights: Record<string, number> = { 'en-ru-uk.tzf': 33_400_935, 'silero_vad.onnx': 1_936_861, 'tinylid.bin': 3_873_157 };
+    const percents = new Map<string, number | null>(Object.keys(weights).map((name) => [name, null]));
+    const weightSum = Object.values(weights).reduce((a, b) => a + b, 0);
+    const emitDownload = () => {
+      let known = 0, anyUnknown = false;
+      for (const [name, percent] of percents) {
+        if (percent === null) anyUnknown = true;
+        else known += (weights[name] ?? 0) * percent;
+      }
+      onStatus({ label: 'Скачивание…', percent: anyUnknown ? null : Math.min(100, Math.round(known / weightSum)) });
+    };
+    for (const model of asrModels) {
+      await modelFile(model, (text) => {
+        const percent = text.match(/^Загрузка (.+?): (\d+)%$/);
+        const start = text.match(/^Загрузка модели (.+?)…$/);
+        const check = text.startsWith('Проверка модели ');
+        if (percent) {
+          if (weights[percent[1]] !== undefined) percents.set(percent[1], Number(percent[2]));
+          emitDownload();
+        } else if (start && weights[start[1]] !== undefined) {
+          percents.set(start[1], null);
+          emitDownload();
+        } else if (check) {
+          onStatus({ label: 'Проверка файлов…', percent: null });
+        }
+        // «Загрузка X: N.N МБ» и прочие варианты — шкала уже ждёт процентов.
+      });
+    }
+    onStatus({ label: 'Готово', percent: 100 });
   } else if (id === 'ocr') {
     const { preloadOcr } = await import('../ocr');
-    await preloadOcr(onStatus);
+    await preloadOcr(() => onStatus({ label: 'Скачивание…', percent: null }));
+    onStatus({ label: 'Готово', percent: 100 });
   } else {
     const { preloadGemini } = await import('../ai/aiRuntime');
-    // Прогресс загрузки весов приходит через onProgress колбэк preload.
-    await preloadGemini((update) => onStatus(update.percent === null ? update.stage : `${update.stage} · ${update.percent}%`));
+    await preloadGemini((update) => onStatus(
+      update.percent === null
+        ? { label: 'Подготовка…', percent: null }
+        : { label: update.percent >= 100 ? 'Готово' : 'Скачивание…', percent: update.percent },
+    ));
   }
 }
 
 export async function deleteModel(id: ModelCard['id']): Promise<void> {
   const ids = id === 'speech' ? ASR_IDS : id === 'ocr' ? OCR_IDS : [];
+  // Инвалидация прогретых рантаймов: удалённая модель не должна оставаться
+  // резидентной в воркерах после удаления из хранилища.
+  if (id === 'speech') resetFileRuntime();
+  if (id === 'ai') aiRuntime.dispose();
   for (const modelId of ids) {
     const row = await db.models.get(modelId);
     if (!row) continue;

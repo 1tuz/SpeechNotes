@@ -27,6 +27,7 @@
   let settingsView: 'main' | 'models' = 'main';
   let theme: 'system' | 'light' | 'dark' = 'system';
   let palette = 'metal';
+  let fastStart = false;
   let saveState: 'saving' | 'saved' | 'error' = 'saved';
   let saveQueue = Promise.resolve();
   let saveRevision = 0;
@@ -97,6 +98,13 @@
     try { localStorage.setItem('speech-notes-palette', id); localStorage.removeItem('speechnotes-palette'); } catch { error = 'Не удалось сохранить настройку палитры.'; }
     applyTheme(palette, theme);
   }
+  // «Быстрый запуск моделей»: включённый прогрев переживает перезагрузку —
+  // применяем и при старте, и при переключении.
+  function setFastStart(value: boolean) {
+    fastStart = value;
+    try { localStorage.setItem('speech-notes-fast-start', value ? 'on' : 'off'); } catch { error = 'Не удалось сохранить настройку.'; }
+    void import('./fastStart').then((module) => module.applyFastStart(value));
+  }
   // Аварийный сброс: кэши PWA и моделей, SW-регистрации, записи моделей и их файлы.
   // Заметки и их вложения не трогаются; после сброса страница перезагружается.
   async function emergencyCacheReset() {
@@ -126,6 +134,10 @@
       if (legacyPalette) { localStorage.setItem('speech-notes-palette', legacyPalette); localStorage.removeItem('speechnotes-palette'); }
       const savedPalette = localStorage.getItem('speech-notes-palette');
       if (savedPalette) palette = savedPalette;
+      if (localStorage.getItem('speech-notes-fast-start') === 'on') {
+        fastStart = true;
+        void import('./fastStart').then((module) => module.applyFastStart(true));
+      }
     } catch {}
     applyTheme(palette, theme);
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -446,7 +458,7 @@
       {#if settingsView === 'models'}
         <ModelsScreen onBack={() => (settingsView = 'main')} onBusyChange={(delta) => (modelOperations += delta)} />
       {:else}
-        <SettingsScreen {theme} {palette} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onModels={() => (settingsView = 'models')} onCacheReset={() => void emergencyCacheReset()} onCheckUpdates={() => void checkUpdates()} />
+        <SettingsScreen {theme} {palette} {fastStart} onBack={() => (settings = false)} onTheme={setTheme} onPalette={setPalette} onFastStart={setFastStart} onModels={() => (settingsView = 'models')} onCacheReset={() => void emergencyCacheReset()} onCheckUpdates={() => void checkUpdates()} />
       {/if}
     {:else if recording}
       <RecordingScreen

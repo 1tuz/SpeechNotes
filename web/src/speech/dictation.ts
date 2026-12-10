@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { modelFile, models, detectLanguage, transcriptWords, selectLanguage, type Word } from '../transcription';
+import { modelFile, models, detectLanguage, transcriptWords, selectLanguage, loadAsrEngine, releaseIdleFileRuntime, type Word } from '../transcription';
 import workletUrl from './pcm-worklet.js?url';
 
 // Потоковая диктовка: микрофон → AudioWorklet (моно 16 кГц, окна 20 мс) → tinyasr-воркер
@@ -123,8 +123,11 @@ export class DictationController {
 
   private async prepareAsr() {
     try {
-      const [wasm, asr, vad, lid] = await Promise.all([
-        fetch(`${import.meta.env.BASE_URL}asr/tinyasr.wasm`).then((r) => { if (!r.ok) throw new Error('wasm'); return r.arrayBuffer(); }),
+      // Диктовка поднимает собственный экземпляр движка: простой файловый рантайм
+      // перед этим выгружаем (releaseIdleFileRuntime бережёт активную транскрипцию и прогрев).
+      releaseIdleFileRuntime();
+      const [engine, asr, vad, lid] = await Promise.all([
+        loadAsrEngine(),
         modelFile(models[0], () => {}),
         modelFile(models[1], () => {}),
         modelFile(models[2], () => {}),
@@ -149,7 +152,10 @@ export class DictationController {
           this.cb?.error(String(data.text || 'Ошибка распознавания.'));
         }
       };
-      worker.postMessage({ type: 'init', wasm, vad }, [wasm, vad]);
+      worker.postMessage(
+        { type: 'init', wasm: engine.wasm, vad, mt: engine.mt, threads: engine.threads, helper: engine.helper },
+        [engine.wasm, vad].concat(engine.mt ? [engine.mt] : []),
+      );
     } catch {
       this.cb?.error('Не удалось загрузить модели распознавания. Проверьте подключение и повторите.');
     }

@@ -33,6 +33,10 @@
   let transcribing = false;
   let transcriptionStatus = '';
   let transcriptionResult = '';
+  // «Авто» — один уверенно определённый язык; «Несколько языков» — прежний
+  // мультиязычный проход. Режим действует на текущее распознавание.
+  let languageMode: 'auto' | 'multilingual' = 'auto';
+  let transcriptionAbort: AbortController | undefined;
   let alive = true;
 
   const isImage = () => note.attachment?.type.startsWith('image/') ?? false;
@@ -96,19 +100,26 @@
     } finally { ocrBusy = false; onBusyChange(-1); }
   }
   async function transcribe() {
-    if (transcribing) return;
+    if (transcribing) {
+      // Отмена: синхронный WASM-цикл в воркере прерывается terminate() внутри
+      // transcribeFile; частичный текст не сохраняется.
+      transcriptionAbort?.abort();
+      return;
+    }
     transcribing = true; transcriptionResult = '';
+    transcriptionAbort = new AbortController();
     onBusyChange(1);
     try {
       const audio = note.attachment ? await attachments.get(note.attachment) : note.audio;
       if (!audio) throw new Error('Аудиозапись не найдена.');
       const { transcribeFile } = await import('../transcription');
-      transcriptionResult = await transcribeFile(audio, (value) => (transcriptionStatus = value));
+      transcriptionResult = await transcribeFile(audio, (value) => (transcriptionStatus = value), { languageMode, signal: transcriptionAbort.signal });
       transcriptionStatus = transcriptionResult ? 'Распознавание завершено' : 'Речь не обнаружена';
     } catch (reason) {
       transcriptionStatus = '';
-      onError(reason instanceof Error ? reason.message : 'Не удалось распознать аудио.');
-    } finally { transcribing = false; onBusyChange(-1); }
+      if (reason instanceof Error && reason.name === 'AbortError') transcriptionStatus = 'Распознавание отменено';
+      else onError(reason instanceof Error ? reason.message : 'Не удалось распознать аудио.');
+    } finally { transcribing = false; transcriptionAbort = undefined; onBusyChange(-1); }
   }
   function insertResult(result: string) {
     if (!result) return;
@@ -120,6 +131,10 @@
   }
   $: note.id, resetPanels();
   function resetPanels() {
+    // Запись сменилась — запущенное распознавание отменяется, его события
+    // не должны попадать в панель другой заметки.
+    transcriptionAbort?.abort();
+    transcriptionAbort = undefined;
     ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = '';
     hasSelection = false; editorMenu = false; linkMenu = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined; }
@@ -170,7 +185,7 @@
 <video controls src={attachmentUrl}></video>
     {:else}
       <div class="audio-group"><AudioPlayer src={attachmentUrl} name={note.attachment?.name || 'recording.webm'} onError={onError} />
-        <div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
+        <div class="transcription-controls"><button class="transcribe-button" on:click={transcribe}>{transcribing ? 'Отменить' : 'Распознать речь'}</button><div class="segmented lang-segmented" role="radiogroup" aria-label="Язык распознавания"><button class="segment" role="radio" aria-checked={languageMode === 'auto'} class:segment-selected={languageMode === 'auto'} on:click={() => (languageMode = 'auto')}>Авто</button><button class="segment" role="radio" aria-checked={languageMode === 'multilingual'} class:segment-selected={languageMode === 'multilingual'} on:click={() => (languageMode = 'multilingual')}>Несколько языков</button></div>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>
       </div>
     {/if}
     {#if isImage() || isVideo()}<a class="attachment-download" href={attachmentUrl} download={note.attachment?.name || 'recording.webm'}>Скачать вложение</a>{/if}
@@ -179,7 +194,7 @@
       {#if ocrResult}<section class="transcription-result" aria-label="Результат распознавания изображения"><h2>Текст изображения</h2><p>{ocrResult}</p><button class="transcribe-button" on:click={() => insertResult(ocrResult)}>Добавить в заметку</button></section>{/if}
     {/if}
     {#if isAudio()}
-      {#if isVideo()}<div class="transcription-controls"><button class="transcribe-button" disabled={transcribing} on:click={transcribe}>{transcribing ? 'Распознавание…' : 'Распознать речь'}</button>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>{/if}
+      {#if isVideo()}<div class="transcription-controls"><button class="transcribe-button" on:click={transcribe}>{transcribing ? 'Отменить' : 'Распознать речь'}</button><div class="segmented lang-segmented" role="radiogroup" aria-label="Язык распознавания"><button class="segment" role="radio" aria-checked={languageMode === 'auto'} class:segment-selected={languageMode === 'auto'} on:click={() => (languageMode = 'auto')}>Авто</button><button class="segment" role="radio" aria-checked={languageMode === 'multilingual'} class:segment-selected={languageMode === 'multilingual'} on:click={() => (languageMode = 'multilingual')}>Несколько языков</button></div>{#if transcriptionStatus}<span role="status">{transcriptionStatus}</span>{/if}</div>{/if}
       {#if transcriptionResult}<section class="transcription-result" aria-label="Результат распознавания"><h2>Текст записи</h2><p>{transcriptionResult}</p><button class="transcribe-button" on:click={() => insertResult(transcriptionResult)}>Добавить в заметку</button></section>{/if}
     {/if}
   {/if}

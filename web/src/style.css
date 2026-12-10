@@ -209,6 +209,9 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .attachment-download { align-self: flex-start; color: var(--primary); font-size: 14px; margin: 0 0 16px }
 .transcription-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px }
 .transcription-controls span { font-size: 13px; color: var(--muted) }
+/* Режим языка распознавания: компактные сегменты, не растягиваются в строке. */
+.lang-segmented { border-radius: 20px }
+.lang-segmented .segment { flex: none; padding: 0 10px; white-space: nowrap }
 .transcribe-button { border: 0; border-radius: 22px; padding: 12px 18px; background: var(--selected); color: var(--text); font-weight: 500; min-height: 44px }
 .transcribe-button:disabled { opacity: 0.6; cursor: wait }
 .transcription-result { background: var(--container); border-radius: 20px; padding: 16px; margin: 0 0 16px; max-height: 30vh; overflow: auto }
@@ -274,6 +277,11 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .segmented { display: flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden }
 .segment { flex: 1; height: 40px; border: 0; background: transparent; font-size: 14px; font-weight: 500; padding: 0 12px }
 .segment-selected { background: var(--selected); color: var(--text) }
+/* M3 Switch: трек 52×32, ползунок 16 dp в выключенном и 24 dp во включённом состоянии. */
+.switch { position: relative; width: 52px; height: 32px; border-radius: 16px; border: 2px solid var(--outline); background: transparent; flex: none }
+.switch[aria-checked="true"] { border-color: var(--primary); background: var(--primary) }
+.switch-thumb { position: absolute; top: 50%; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--outline); transform: translateY(-50%); transition: left 150ms ease, width 150ms ease, height 150ms ease, background 150ms ease }
+.switch[aria-checked="true"] .switch-thumb { left: 12px; width: 24px; height: 24px; background: var(--on-primary) }
 .palette-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px }
 .palette-chip { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; border-radius: 12px; padding: 8px 10px; min-height: 44px; text-align: left }
 .palette-chip:hover { background: #0000000d }
@@ -297,6 +305,8 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .models-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .models-row-title { font-size: 16px; line-height: 24px; font-weight: 500 }
 .models-row-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* Многострочное описание (переключатель «Быстрый запуск моделей»). */
+.models-row-sub-wrap { white-space: normal }
 .models-row-icon { background: color-mix(in srgb, var(--models-ai) 14%, transparent) }
 .model-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px }
 .model-card-head { display: flex; align-items: center; gap: 12px }
@@ -314,6 +324,11 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 .model-download { min-height: 44px }
 .model-delete { color: var(--muted) }
 .model-busy-indicator { width: 24px; height: 24px; border: 2px solid var(--outline); border-top-color: var(--primary); border-radius: 50%; animation: ai-spin 1s linear infinite; flex: none }
+/* Состояние скачивания: M3 LinearProgress — 4 dp, скруглённая, трек primary 24%. */
+.model-download-state { display: flex; flex-direction: column; gap: 6px; width: 100% }
+.model-progress { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--primary) 24%, transparent); overflow: hidden }
+.model-progress-fill { height: 100%; background: var(--primary); border-radius: 2px; transition: width 250ms ease }
+.model-progress-indeterminate { height: 100%; width: 40%; background: var(--primary); border-radius: 2px; animation: ai-slide 1.4s ease-in-out infinite alternate }
 .models-summary { margin-bottom: 12px }
 .models-chart { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden }
 .models-chart-segment { height: 100% }

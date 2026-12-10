@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>tinyasr engine bench</title></head>
+<body>
+<pre id="out"></pre>
+<script>
+  const out = (s) => { document.getElementById('out').textContent += s + '\n'; console.log(s); };
+  const REV = '70dc7786290e6481693242ab9f296b6e446576e1';
+  const RAW = `https://raw.githubusercontent.com/dkaraush/tinyasr/${REV}/`;
+  const get = (url) => fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
+  async function gunzip(buf) {
+    const ds = new DecompressionStream('gzip');
+    const ab = await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+    return ab;
+  }
+
+  // Протокол сообщений воркера: Promise по следующему событию заданного типа.
+  function run(variant) {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker('/src/speech/tinyasr.worker.js', { type: 'module' });
+      const t0 = performance.now();
+      worker.onerror = (e) => reject(new Error(e.message));
+      worker.onmessage = ({ data }) => {
+        if (data.type === 'ready') {
+          out(`  [${variant.name}] ready: threads=${data.threads} (+1) · init ${(performance.now() - t0).toFixed(0)} ms`);
+          worker.postMessage({ type: 'model', file: 'en-ru-uk.tzf', buf: variant.tzf }, [variant.tzf]);
+        } else if (data.type === 'loaded') {
+          out(`  [${variant.name}] model load: ${Math.round(data.ms)} ms`);
+          const x = new Float32Array(variant.pcm.slice(0));
+          worker.postMessage({ type: 'file', file: 'en-ru-uk.tzf', langs: 'ru,en,uk', x }, [x.buffer]);
+        } else if (data.type === 'progress' && data.done >= 0.5 && !variant.half) {
+          variant.half = performance.now();
+        } else if (data.type === 'filedone') {
+          const total = (performance.now() - t0) / 1000;
+          out(`  [${variant.name}] filedone: rtf=${data.rtf.toFixed(3)} (0.5→1.0: ${variant.half ? ((performance.now() - variant.half) / 1000).toFixed(2) : '?'} s) lang=${data.lang} · ${(performance.now() - t0).toFixed(0)} ms всего`);
+          worker.terminate();
+          resolve({ rtf: data.rtf, lang: data.lang, total });
+        } else if (data.type === 'error') {
+          reject(new Error(data.text));
+        }
+      };
+      worker.postMessage({ type: 'init', wasm: variant.wasm, vad: variant.vad, para: variant.para, mt: variant.mt, threads: variant.threads, helper: variant.helper }, [variant.wasm, variant.vad].concat(variant.para ? [variant.para] : []).concat(variant.mt ? [variant.mt] : []));
+    });
+  }
+
+  async function main() {
+    out(`crossOriginIsolated: ${self.crossOriginIsolated} · cores: ${navigator.hardwareConcurrency}`);
+    const demo = await fetch('/scripts/bench/tinyasr-demo.html').then(r => r.text());
+    const helper = new DOMParser().parseFromString(demo, 'text/html').getElementById('helper-src').textContent;
+    const pick = (name) => get(`https://raw.githubusercontent.com/dkaraush/tinyasr/${REV}/web/${name}`);
+    const pickRelaxed = async (name) => {
+      try {
+        const b = await pick(`${name}-relaxed.wasm`);
+        return WebAssembly.validate(b) ? b : await pick(`${name}.wasm`);
+      } catch { return pick(`${name}.wasm`); }
+    };
+    const [plain, relaxed, mt, mtRelaxed, vadGz, tzfGz, paraGz, pcmBuf] = await Promise.all([
+      pick('tinyasr.wasm'), pickRelaxed('tinyasr'), pick('tinyasr-mt.wasm'), pick('tinyasr-mt-relaxed.wasm'),
+      get(RAW + 'models/silero_vad.onnx.gz'), get(RAW + 'models/en-ru-uk.tzf.gz'),
+      get(RAW + 'models/tinypar.tpar.gz').catch(() => null),
+      get('/scripts/bench/input.f32le'),
+    ]);
+    const vad = await gunzip(vadGz);
+    const tzf = await gunzip(tzfGz);
+    const para = paraGz ? await gunzip(paraGz) : null;
+    out(`модели: tzf ${(tzf.byteLength / 1048576).toFixed(1)} МБ · para ${para ? (para.byteLength / 1024).toFixed(0) + ' КБ' : 'нет'} · pcm ${(pcmBuf.byteLength / 4 / 16000).toFixed(1)} с`);
+
+    // Буферы передаются воркеру (transfer) и отсоединяются — для каждого прогона свежие копии.
+    // Как в приложении сейчас: plain SIMD128, один поток, без tinypar.
+    await run({ name: 'plain 1t (как в приложении)', wasm: plain.slice(0), mt: null, threads: 1, para: null, vad: vad.slice(0), tzf: tzf.slice(0), pcm: pcmBuf, helper });
+    // + параметры декодирования из демо.
+    await run({ name: 'plain 1t + para', wasm: plain.slice(0), mt: null, threads: 1, para: para && para.slice(0), vad: vad.slice(0), tzf: tzf.slice(0), pcm: pcmBuf, helper });
+    // relaxed-SIMD (int8 dot product для int4-слоёв).
+    await run({ name: 'relaxed 1t + para', wasm: relaxed.slice(0), mt: null, threads: 1, para: para && para.slice(0), vad: vad.slice(0), tzf: tzf.slice(0), pcm: pcmBuf, helper });
+    // Многопоточность (как в демо upstream: до 4 ядер).
+    if (self.crossOriginIsolated) {
+      await run({ name: 'mt 4t + para', wasm: mt.slice(0), mt: mt.slice(0), threads: Math.min(4, navigator.hardwareConcurrency), para: para && para.slice(0), vad: vad.slice(0), tzf: tzf.slice(0), pcm: pcmBuf, helper });
+      await run({ name: 'mt-relaxed 4t + para', wasm: mtRelaxed.slice(0), mt: mtRelaxed.slice(0), threads: Math.min(4, navigator.hardwareConcurrency), para: para && para.slice(0), vad: vad.slice(0), tzf: tzf.slice(0), pcm: pcmBuf, helper });
+    } else out('нет crossOriginIsolated — mt пропущен');
+    out('ГОТОВО');
+  }
+  main().catch(e => { out('ОШИБКА: ' + (e.stack || e)); });
+</script>
+</body>
+</html>

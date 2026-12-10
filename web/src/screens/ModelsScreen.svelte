@@ -10,8 +10,10 @@
   export let onBusyChange: (delta: number) => void = () => {};
 
   let cards: ModelCard[] = [];
-  let busy: ModelCard['id'] | null = null;
-  let busyStatus = '';
+  // Состояние по каждой карточке отдельно: разные модели могут качаться параллельно.
+  let downloading: Set<ModelCard['id']> = new Set();
+  let deleting: Set<ModelCard['id']> = new Set();
+  let statuses: Partial<Record<ModelCard['id'], { label: string; percent: number | null }>> = {};
   let failed: ModelCard['id'] | null = null;
   let confirmDelete: ModelCard | null = null;
   let error = '';
@@ -22,35 +24,52 @@
   }
   onMount(() => { void refresh(); });
 
+  function setStatus(id: ModelCard['id'], status: { label: string; percent: number | null }) {
+    statuses = { ...statuses, [id]: status };
+  }
+
   async function download(card: ModelCard) {
-    if (busy) return;
-    busy = card.id;
+    if (downloading.has(card.id) || deleting.has(card.id)) return;
+    downloading = new Set(downloading).add(card.id);
     onBusyChange(1);
     failed = null;
     error = '';
-    busyStatus = 'Подготовка…';
+    setStatus(card.id, { label: 'Подготовка…', percent: null });
     try {
-      await downloadModel(card.id, (text) => (busyStatus = text));
-      await refresh();
+      await downloadModel(card.id, (status) => setStatus(card.id, status));
       // Установка считается успешной только после подтверждения фактического
       // наличия всех файлов (иначе после скачивания мог оставаться статус «Не установлено»).
+      setStatus(card.id, { label: 'Проверка файлов…', percent: null });
+      await refresh();
       if (!cards.some((item) => item.id === card.id && item.installed)) throw new Error('incomplete model');
     } catch {
       failed = card.id;
       await refresh();
       error = 'Не удалось скачать модель: проверьте подключение и повторите попытку.';
-    } finally { busy = null; busyStatus = ''; onBusyChange(-1); }
+    } finally {
+      const next = new Set(downloading);
+      next.delete(card.id);
+      downloading = next;
+      onBusyChange(-1);
+    }
   }
   async function remove(card: ModelCard) {
-    if (busy) return;
+    if (busy(card.id)) return;
     confirmDelete = null;
-    busy = card.id;
+    deleting = new Set(deleting).add(card.id);
     onBusyChange(1);
-    busyStatus = 'Удаление…';
     error = '';
     try { await deleteModel(card.id); await refresh(); }
     catch { error = 'Не удалось удалить модель.'; }
-    finally { busy = null; busyStatus = ''; onBusyChange(-1); }
+    finally {
+      const next = new Set(deleting);
+      next.delete(card.id);
+      deleting = next;
+      onBusyChange(-1);
+    }
+  }
+  function busy(id: ModelCard['id']): boolean {
+    return downloading.has(id) || deleting.has(id);
   }
   $: installedCount = cards.filter((card) => card.installed).length;
   $: totalBytes = cards.reduce((sum, card) => sum + (card.installed && card.bytes ? card.bytes : 0), 0);
@@ -88,19 +107,27 @@
           <span class="model-title">{card.title}</span>
           <span class="model-category">{card.category}</span>
         </div>
-        {#if busy === card.id}
-          <span class="model-busy-indicator" aria-hidden="true"></span>
-        {:else if failed === card.id}
-          <button class="ai-apply model-download" disabled={busy !== null} on:click={() => download(card)}>Повторить</button>
-        {:else if card.installed}
-          <button class="icon model-delete" disabled={busy !== null} aria-label="Удалить {card.title}" title="Удалить модель" on:click={() => (confirmDelete = card)}><Icon name="delete" /></button>
-        {:else}
-          <button class="ai-apply model-download" disabled={busy !== null} on:click={() => download(card)}>Скачать</button>
+        {#if failed === card.id}
+          <button class="ai-apply model-download" disabled={deleting.has(card.id)} on:click={() => download(card)}>Повторить</button>
+        {:else if card.installed && !downloading.has(card.id)}
+          <button class="icon model-delete" disabled={deleting.has(card.id)} aria-label="Удалить {card.title}" title="Удалить модель" on:click={() => (confirmDelete = card)}><Icon name="delete" /></button>
+        {:else if !downloading.has(card.id)}
+          <button class="ai-apply model-download" disabled={deleting.has(card.id)} on:click={() => download(card)}>Скачать</button>
         {/if}
       </div>
       <div class="model-status">
-        {#if busy === card.id}
-          <span class="model-status-text">{busyStatus}</span>
+        {#if downloading.has(card.id)}
+          <div class="model-download-state" role="status" aria-label="Скачивание {card.title}">
+            <span class="model-status-text">{statuses[card.id]?.label ?? 'Скачивание…'}</span>
+            {#if statuses[card.id]?.percent === undefined || statuses[card.id]?.percent === null}
+              <div class="model-progress"><div class="model-progress-indeterminate"></div></div>
+            {:else}
+              <div class="model-progress"><div class="model-progress-fill" style:width="{statuses[card.id]?.percent}%"></div></div>
+            {/if}
+          </div>
+        {:else if deleting.has(card.id)}
+          <span class="model-busy-indicator" aria-hidden="true"></span>
+          <span class="model-status-text">Удаление…</span>
         {:else if failed === card.id}
           <span class="model-status-text model-status-error">Ошибка загрузки</span>
         {:else if card.installed}

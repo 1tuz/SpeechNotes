@@ -25,14 +25,34 @@ async function load(onProgress: (stage: string, percent: number | null) => void)
     loadingPromise = (async () => {
       const device = await detectWebGpu() ? 'webgpu' : 'wasm';
       const dtype = device === 'webgpu' ? 'q4f16' : 'q4';
-      onProgress(`Загрузка модели · ${dtype}`, null);
+      onProgress('Подготовка…', null);
+      // transformers.js качает несколько файлов параллельно: прогресс агрегируется
+      // по байтам всех файлов и передаётся наружу без имён файлов, с троттлингом,
+      // иначе строка статуса дёргается несколько раз в секунду.
+      const files = new Map<string, { loaded: number; total: number }>();
+      let lastEmit = 0;
+      const emit = () => {
+        let loaded = 0, total = 0;
+        for (const file of files.values()) { loaded += file.loaded; total += file.total; }
+        const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null;
+        const now = performance.now();
+        if (percent === null || percent >= 100 || now - lastEmit > 120) {
+          lastEmit = now;
+          onProgress('Скачивание', percent);
+        }
+      };
       generator = await pipeline('text-generation', MODEL_ID, {
         dtype,
         device,
         revision: MODEL_REVISION,
         progress_callback: (info: { status: string; file?: string; progress?: number; loaded?: number; total?: number }) => {
-          if (info.status === 'progress' && info.total) {
-            onProgress(`Скачивание ${info.file?.split('/').pop() || 'модели'}…`, Math.round((info.loaded || 0) / info.total * 100));
+          if (info.status === 'progress' && info.total && info.file) {
+            files.set(info.file, { loaded: info.loaded || 0, total: info.total });
+            emit();
+          } else if (info.status === 'done' && info.file) {
+            const file = files.get(info.file);
+            if (file) file.loaded = file.total;
+            emit();
           } else if (info.status === 'ready') {
             onProgress('Модель в памяти', 100);
           }

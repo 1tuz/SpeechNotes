@@ -6,10 +6,12 @@
 
   export let theme: 'system' | 'light' | 'dark' = 'system';
   export let palette = 'metal';
+  export let fastStart = false;
   export let onBack: () => void = () => {};
   export let onTheme: (value: 'system' | 'light' | 'dark') => void = () => {};
   export let onPalette: (id: string) => void = () => {};
   export let onModels: () => void = () => {};
+  export let onFastStart: (value: boolean) => void = () => {};
   export let onCacheReset: () => void = () => {};
   export let onCheckUpdates: () => void = () => {};
 
@@ -57,6 +59,16 @@
     </button>
   </div>
   <h2>Локальные модели</h2>
+  <div class="settings-card models-row-card">
+    <div class="models-row models-row-static">
+      <span class="model-icon models-row-icon"><Icon name="bolt" /></span>
+      <span class="models-row-text">
+        <span class="models-row-title">Быстрый запуск моделей</span>
+        <span class="models-row-sub models-row-sub-wrap">Подготавливать модели заранее и сохранять их в памяти. Ускоряет начало обработки, но увеличивает потребление оперативной памяти</span>
+      </span>
+      <button class="switch" role="switch" aria-checked={fastStart} aria-label="Быстрый запуск моделей" on:click={() => onFastStart(!fastStart)}><span class="switch-thumb"></span></button>
+    </div>
+  </div>
   <div class="settings-card models-row-card">
     <button class="models-row" on:click={onModels}>
       <span class="model-icon models-row-icon"><Icon name="memory" /></span>

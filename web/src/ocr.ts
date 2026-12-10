@@ -1,5 +1,6 @@
 import { db } from './db';
 import { attachments } from './attachments';
+import { releaseIdleFileRuntime } from './transcription';
 
 const assets = [
   { id: 'PP-OCRv5_mobile_det.tar', sha: '781056046c9ed77a15c94681605db6a0f62317c2e9cce6931c71da2478d4bc30' },
@@ -29,6 +30,8 @@ export async function preloadOcr(status: (text: string) => void): Promise<void> 
   status('Готово');
 }
 export async function recognizeImage(image: Blob, status: (text: string) => void): Promise<string> {
+  // ORT + PaddleOCR — тяжёлая инициализация: простой файловый ASR-воркер выгружаем.
+  releaseIdleFileRuntime();
   status('Загрузка моделей распознавания текста…');
   const [det, rec] = await Promise.all(assets.map(getAsset));
   const urls = [URL.createObjectURL(det), URL.createObjectURL(rec)];

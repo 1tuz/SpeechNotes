@@ -57,6 +57,11 @@ onmessage = ev => {
       const now = () => performance.now() / 1000;
       vad = new Uint8Array(m.vad);
       para = m.para ? new Uint8Array(m.para) : null;
+      const single = () => {
+        x = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now } }).exports;
+        MEM = x.memory;
+        postMessage({ type: "ready", threads: 1 });
+      };
       if (m.mt && m.threads > 1 && self.crossOriginIsolated) {
         MEM = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });  // the limits of build.sh
         const mod = new WebAssembly.Module(m.mt);
@@ -64,17 +69,30 @@ onmessage = ev => {
         // each helper: its own 1 MiB stack (the main thread's size; tasks are shallow) and thread-local storage; ready
         // once all have started (they take steps only then)
         const STACK = 1 << 20, want = m.threads - 1, src = URL.createObjectURL(new Blob([m.helper], { type: "text/javascript" }));
-        let up = 0;
+        let up = 0, settled = false;
+        const helpers = [];
+        // watchdog: если helper-воркеры не поднялись за отведённое время, откат
+        // на один поток вместо бесконечного ожидания «ready» от помощников
+        const watchdog = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          for (const w of helpers) w.terminate();
+          URL.revokeObjectURL(src);
+          single();
+        }, 10_000);
         for (let k = 0; k < want; k++) {
           const w = new Worker(src), sp = x.tinyasr_alloc(STACK), tls = x.tinyasr_alloc(x.__tls_size.value);
-          w.onmessage = () => { if (++up === want) { H = want; postMessage({ type: "ready", threads: H + 1 }); } };
+          helpers.push(w);
+          w.onmessage = () => {
+            if (settled) return;
+            if (++up === want) {
+              settled = true; clearTimeout(watchdog); URL.revokeObjectURL(src);
+              H = want; postMessage({ type: "ready", threads: H + 1 });
+            }
+          };
           w.postMessage({ mod, memory: MEM, ctl, top: sp + STACK, tls, spin: SPIN });
         }
-      } else {
-        x = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now } }).exports;
-        MEM = x.memory;
-        postMessage({ type: "ready", threads: 1 });
-      }
+      } else single();
     } else if (m.type === "model") {
       const t = performance.now();
       load(m.file, m.buf);
@@ -102,16 +120,25 @@ onmessage = ev => {
       stop(); postMessage({ type: "stopped" });
     } else if (m.type === "file") {
       stop();
-      const t = performance.now(), l = cstr(m.langs);
-      const f = withPcm(m.x, p => x.tinyasr_file_new(models[m.file], p, m.x.length, l[0], BEAM));
-      free(l);
-      for (let r; (r = x.tinyasr_file_next(f));) {
-        postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
-        postMessage({ type: "progress", done: x.tinyasr_file_progress(f), lang: str(x.tinyasr_file_lang(f)) });
+      // file handle и строка языка освобождаются в finally: сбой посреди
+      // сегментов не должен течь в линейной памяти WASM
+      const t = performance.now();
+      let l = null, f = 0;
+      try {
+        if (!models[m.file]) throw new Error("model is not loaded: " + m.file);
+        l = cstr(m.langs);
+        f = withPcm(m.x, p => x.tinyasr_file_new(models[m.file], p, m.x.length, l[0], BEAM));
+        if (!f) throw new Error("could not start file recognition");
+        for (let r; (r = x.tinyasr_file_next(f));) {
+          postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
+          postMessage({ type: "progress", done: x.tinyasr_file_progress(f), lang: str(x.tinyasr_file_lang(f)) });
+        }
+        const lang = str(x.tinyasr_file_lang(f));
+        postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / (m.x.length / 16000), lang });
+      } finally {
+        if (f) x.tinyasr_file_free(f);
+        if (l) free(l);
       }
-      const lang = str(x.tinyasr_file_lang(f));
-      x.tinyasr_file_free(f);
-      postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / (m.x.length / 16000), lang });
     }
   } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }
 };
