@@ -34,7 +34,10 @@ const contrastRatioWith = (a: string, b: string) => {
 };
 const ensureContrast = (color: string, background: string, minimumRatio = 4.5) => {
   if (contrastRatioWith(color, background) >= minimumRatio) return color;
-  const target = contrastRatioWith('000000', background) >= contrastRatioWith('ffffff', background) ? '000000' : 'ffffff';
+  // Направление подмешивания сохраняет полярность исходного цвета: светлый тянем к
+  // белому, тёмный — к чёрному. Выбор по максимальному контрасту к фону на тёмных
+  // темах всегда выбирал чёрный и затемнял светлый текст до нечитаемого.
+  const target = luminance(color) >= luminance(background) ? 'ffffff' : '000000';
   let low = 0, high = 1;
   for (let i = 0; i < 16; i++) {
     const middle = (low + high) / 2;
@@ -46,9 +49,13 @@ const ensureContrast = (color: string, background: string, minimumRatio = 4.5) =
 
 // Приглушение вторичного текста. В тёмных темах чёрный/почти чёрный запрещён:
 // тянем текст к поверхности лишь слегка, контраст ≥3:1 к наивысшему контейнеру.
+// Если он недостижим (на Dracula даже чистый белый даёт 2.97:1), фолбэк сверяется
+// с поверхностью, на которой текст лежит: формула Android здесь отдаёт полный цвет
+// текста, а не тёмный эквивалент.
 const dimVariant = (text: string, surface: string, dark: boolean, containerHighest: string) => {
   const dimmed = blend(text, surface, dark ? 0.18 : 0.22);
-  return contrastRatioWith(dimmed, containerHighest) >= 3 ? dimmed : ensureContrast(text, containerHighest);
+  if (contrastRatioWith(dimmed, containerHighest) >= 3) return dimmed;
+  return contrastRatioWith(text, surface) >= 4.5 ? text : ensureContrast(text, surface);
 };
 
 const schemeVars = (paletteId: string, dark: boolean): Vars => {
