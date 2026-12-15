@@ -117,6 +117,10 @@ let fileIdle: ReturnType<typeof setTimeout> | undefined;
 let fileQueue: Promise<void> = Promise.resolve();
 let fileJobActive = false;
 let fileKeepWarm = false;
+// Отказ текущего прогона: воркер могут остановить извне (удаление моделей
+// посреди импорта) — terminate() не порождает событий, и обещание прогона
+// иначе не завершилось бы никогда, заклинив очередь до перезагрузки.
+let fileRunFail: ((error: Error) => void) | undefined;
 
 export function abortError(): Error {
   const error = new Error('Распознавание отменено.');
@@ -124,15 +128,21 @@ export function abortError(): Error {
   return error;
 }
 
+function engineStoppedError(): Error {
+  return new Error('Движок распознавания остановлен. Повторите попытку.');
+}
+
 function dropFileWorker(worker = fileWorker) {
   if (!worker) return;
   worker.terminate();
-  if (fileWorker === worker) {
-    fileWorker = undefined;
-    fileWorkerInit = undefined;
-    if (fileIdle !== undefined) clearTimeout(fileIdle);
-    fileIdle = undefined;
-  }
+  if (fileWorker !== worker) return;
+  fileWorker = undefined;
+  fileWorkerInit = undefined;
+  if (fileIdle !== undefined) clearTimeout(fileIdle);
+  fileIdle = undefined;
+  const fail = fileRunFail;
+  fileRunFail = undefined;
+  fail?.(engineStoppedError());
 }
 
 // «Быстрый запуск моделей»: пока настройка активна, прогретый рантайм не
@@ -206,7 +216,10 @@ async function initFileWorker(status: (text: string) => void): Promise<Worker> {
   worker.onmessage = null;
   worker.onerror = () => dropFileWorker(worker);
   worker.onmessageerror = () => dropFileWorker(worker);
-  if (!fileKeepWarm) fileIdle = setTimeout(() => dropFileWorker(worker), FILE_IDLE_MS);
+  // Под работающей задачей таймаут простоя не взводится: его ставит сама задача
+  // (в finally). Взведённый здесь, на холодном старте он через минуту убил бы
+  // воркер посреди синхронного WASM-цикла.
+  if (!fileKeepWarm && !fileJobActive) fileIdle = setTimeout(() => dropFileWorker(worker), FILE_IDLE_MS);
   return worker;
 }
 
@@ -258,20 +271,22 @@ export function fileProgressStatus(done: number, elapsedMs: number, steady: bool
 }
 
 function runFile(worker: Worker, pcm: Float32Array<ArrayBuffer>, langs: string, status: (text: string) => void, signal?: AbortSignal, returnPcm = false): Promise<{ text: string; words: Word[]; pcm?: Float32Array<ArrayBuffer>; rtf: number; lang: string | null }> {
-  if (fileWorker !== worker) return Promise.reject(new Error('Движок распознавания остановлен. Повторите попытку.'));
+  if (fileWorker !== worker) return Promise.reject(engineStoppedError());
   return new Promise((resolve, reject) => {
     const words: Word[] = [];
     const started = performance.now();
     let events = 0;
     const cleanup = () => signal?.removeEventListener('abort', onAbort);
     const fail = (error: string | Error) => {
-      cleanup(); dropFileWorker(worker);
+      cleanup(); fileRunFail = undefined;
+      dropFileWorker(worker);
       reject(error instanceof Error ? error : new Error(error));
     };
     // Отмена синхронного WASM-цикла = terminate() и сброс рантайма: занятый
     // воркер не читает сообщений, ждать его ответа бессмысленно.
     const onAbort = () => fail(abortError());
     signal?.addEventListener('abort', onAbort, { once: true });
+    fileRunFail = fail;
     worker.onerror = e => fail(e.message || 'Ошибка движка распознавания.');
     worker.onmessageerror = () => fail('Ошибка сообщения движка.');
     worker.onmessage = ({data}) => {
@@ -284,6 +299,7 @@ function runFile(worker: Worker, pcm: Float32Array<ArrayBuffer>, langs: string, 
         }
         else if (data.type === 'filedone') {
           cleanup();
+          fileRunFail = undefined;
           worker.onmessage = null;
           worker.onerror = () => dropFileWorker(worker);
           worker.onmessageerror = () => dropFileWorker(worker);
