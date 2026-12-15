@@ -3,6 +3,9 @@
   "version": "1.1.0",
   "description": "",
   "main": "index.js",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -16,7 +19,7 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@material/web": "^2.5.0",
-    "@milkdown/kit": "^7.24.0",
+    "@milkdown/kit": "^7.25.0",
     "@paddleocr/paddleocr-js": "^0.4.2",
     "dexie": "^4.4.7",
     "diff": "^9.0.0",
@@ -26,11 +29,12 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "fake-indexeddb": "^6.2.9",
-    "svelte-check": "^4.7.9",
-    "typescript": "~5.9.3",
-    "vite": "^8.4.1",
+    "puppeteer-core": "^26.1.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
