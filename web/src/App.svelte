@@ -72,6 +72,7 @@
   let dictError = '';
   let dictLanguage: string | null = null;
   let committedText = '';
+  let partialText = '';
   let diarization = false;
   let diarizationStatus = '';
   let diarizationAbort: AbortController | undefined;
@@ -257,6 +258,7 @@
       dictError = '';
       dictLanguage = null;
       committedText = '';
+      partialText = '';
       diarization = false;
       seconds = 0;
       recording = true; paused = false; finishing = false; cancelling = false;
@@ -265,6 +267,7 @@
         level: (rms) => { if (meter && !paused && !finishing && !cancelling) meter.push(rms, performance.now()); },
         speech: (value) => (seconds = value),
         commit: (newWords) => (committedText = appendWords(committedText, newWords)),
+        partial: (text) => (partialText = text),
         language: (code) => (dictLanguage = code),
         error: (message) => (dictError = message),
       });
@@ -285,6 +288,7 @@
   async function saveRecording() {
     if (!dictation || finishing) return;
     finishing = true;
+    partialText = '';
     let result: Awaited<ReturnType<DictationController['stop']>> | undefined;
     let baseSaved = false;
     try {
@@ -497,7 +501,7 @@
         {diarizationStatus}
         onDiarization={value => (diarization = value)}
         onSkipDiarization={() => diarizationAbort?.abort()}
-        partialText=""
+        partialText={partialText}
         error={dictError}
         meter={meter || new WaveformMeter()}
         onCancel={cancelRecording}

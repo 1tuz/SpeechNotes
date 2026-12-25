@@ -5,7 +5,7 @@
 <pre id="out"></pre>
 <script>
   const out = (s) => { document.getElementById('out').textContent += s + '\n'; console.log(s); };
-  const REV = '70dc7786290e6481693242ab9f296b6e446576e1';
+  const REV = 'e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0';
   const RAW = `https://raw.githubusercontent.com/dkaraush/tinyasr/${REV}/`;
   const get = (url) => fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
   async function gunzip(buf) {

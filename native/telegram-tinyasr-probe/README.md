@@ -36,7 +36,13 @@ The build output is placed in this directory's ignored `.cache/` folder:
 .cache/models/silero_vad.onnx
 ```
 
-The source revision is pinned to `70dc7786290e6481693242ab9f296b6e446576e1`.
+The source revision is pinned to `e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0`
+(2026-12-19), the last upstream revision with the multilingual session API
+(langs CSV + start_lang + `language` events); the single-language rework after
+it would break the app's language architecture. tinylid is merged into the
+tinyasr crate since `4e02e90`, so the single static library carries both
+`tinyasr.h` and `tinylid.h`, and the model `tinylid.bin` (78 languages) comes
+from the same tree's `models/`.
 The sample ASR pack is the public en/ru/uk int4 model. The gzip downloads and
 their SHA-256 values are pinned in `fetch-models.sh`; the script decompresses
 only after the checksum passes.
@@ -82,10 +88,12 @@ library; the models are downloaded at first launch. See the parent
 determination.
 
 The app now uses the upstream tinylid model as a separate, checksum-verified
-download for language selection. Its source revision and model download are
-pinned in the build/model scripts. The public tinylid repository has no
-explicit license file; the model is fetched to private app storage and is not
-bundled in the APK. This note does not assert redistribution rights.
+download for language selection. tinylid's source and model were merged into the
+tinyasr repository (the standalone repository is archived); both are pinned by
+the build/model scripts through the tinyasr revision. The merged tree carries
+tinyasr's GPL-3.0-or-later license; the model is fetched to private app storage
+and is not bundled in the APK. This note does not assert redistribution rights
+for the tinylid weights.
 
 ## Optional permissive language-ID candidate
 

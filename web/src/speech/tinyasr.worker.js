@@ -3,7 +3,10 @@
 // session logic (streaming pass, re-decodes, Silero VAD, end of turn) is in the library; this only moves bytes and JSON.
 let x = null;
 const models = {};  // file -> tinyasr_models pointer
-const BEAM = 1;  // beam width of the full-context pass (0: the library's default, 4; 1: greedy): greedy, beam 4 is ~20% slower in wasm
+// Beam width of the full-context passes (0: the library's default, 4; 1: greedy, fastest).
+// Live sessions run beam 4 with low_cpu: mid-sentence refreshes stay greedy (streaming
+// text), sentence-end and finish passes decode with beam 4. Files transcribe at beam 4.
+const LIVE_BEAM = 4, LIVE_LOW_CPU = 1, FILE_BEAM = 4;
 let S = 0, M = 0;
 // threads (tinyasr-mt.wasm, the page cross-origin isolated): the memory is shared with H helper workers that run the
 // library's steps (its host parallel-for); else one thread and the module's own memory
@@ -90,7 +93,7 @@ onmessage = ev => {
               H = want; postMessage({ type: "ready", threads: H + 1 });
             }
           };
-          w.postMessage({ mod, memory: MEM, ctl, top: sp + STACK, tls, spin: SPIN });
+          w.postMessage({ mod, name: "tinyasr", memory: MEM, ctl, top: sp + STACK, tls, spin: SPIN });
         }
       } else single();
     } else if (m.type === "model") {
@@ -101,14 +104,14 @@ onmessage = ev => {
       stop();
       M = models[m.file];
       const l = cstr(m.langs), s0 = m.start ? cstr(m.start) : null;
-      S = x.tinyasr_session_new(M, l[0], s0 ? s0[0] : 0, x.tinyasr_clock(), BEAM, 0);
+      S = x.tinyasr_session_new(M, l[0], s0 ? s0[0] : 0, x.tinyasr_clock(), LIVE_BEAM, LIVE_LOW_CPU);
       free(l); if (s0) free(s0);
     } else if (m.type === "replay") {
       // auto-detect switched the language: the old session is dropped (no events), a new one hears the recording so far
       if (S) { x.tinyasr_session_free(S); S = 0; }
       M = models[m.file];
       const l = cstr(m.langs), s0 = cstr(m.langs.split(",")[0]);  // start in the first language (the library orders by the model)
-      S = x.tinyasr_session_new(M, l[0], s0[0], x.tinyasr_clock(), BEAM, 0);
+      S = x.tinyasr_session_new(M, l[0], s0[0], x.tinyasr_clock(), LIVE_BEAM, LIVE_LOW_CPU);
       free(l); free(s0);
       const ev = [];
       for (const c of m.chunks) ev.push(...JSON.parse(str(withPcm(c, p => x.tinyasr_session_push(S, p, c.length)))));
@@ -120,21 +123,34 @@ onmessage = ev => {
       stop(); postMessage({ type: "stopped" });
     } else if (m.type === "file") {
       stop();
-      // file handle и строка языка освобождаются в finally: сбой посреди
-      // сегментов не должен течь в линейной памяти WASM
+      // Файловый API потоковый: чанки по 5 с уходят в движок, готовые куски
+      // дренятся после каждого пуша; окно в памяти WASM ограничено (~2-3 МиБ)
+      // даже для часовых записей. file handle и строка языка освобождаются
+      // в finally: сбой посреди сегментов не должен течь в линейной памяти WASM.
       const t = performance.now();
+      const totalSec = m.x.length / 16000;
       let l = null, f = 0;
       try {
         if (!models[m.file]) throw new Error("model is not loaded: " + m.file);
         l = cstr(m.langs);
-        f = withPcm(m.x, p => x.tinyasr_file_new(models[m.file], p, m.x.length, l[0], BEAM));
+        f = x.tinyasr_file_new(models[m.file], l[0], FILE_BEAM);
         if (!f) throw new Error("could not start file recognition");
-        for (let r; (r = x.tinyasr_file_next(f));) {
-          postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
-          postMessage({ type: "progress", done: x.tinyasr_file_progress(f), lang: str(x.tinyasr_file_lang(f)) });
+        const drain = () => {
+          for (let r; (r = x.tinyasr_file_next(f));) {
+            postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
+            postMessage({ type: "progress", done: totalSec > 0 ? Math.min(1, x.tinyasr_file_position(f) / totalSec) : 1, lang: str(x.tinyasr_file_lang(f)) });
+          }
+        };
+        for (let off = 0; off < m.x.length; off += 80000) {
+          const ch = m.x.subarray(off, Math.min(off + 80000, m.x.length));
+          withPcm(ch, p => x.tinyasr_file_push(f, p, ch.length));
+          drain();
+          postMessage({ type: "progress", done: totalSec > 0 ? Math.min(1, x.tinyasr_file_position(f) / totalSec) : 1, lang: str(x.tinyasr_file_lang(f)) });
         }
+        x.tinyasr_file_finish(f);
+        drain();
         const lang = str(x.tinyasr_file_lang(f));
-        const result = { type: "filedone", rtf: (performance.now() - t) / 1000 / (m.x.length / 16000), lang };
+        const result = { type: "filedone", rtf: (performance.now() - t) / 1000 / totalSec, lang };
         if (m.returnPcm) postMessage({ ...result, pcm: m.x }, [m.x.buffer]);
         else postMessage(result);
       } finally {

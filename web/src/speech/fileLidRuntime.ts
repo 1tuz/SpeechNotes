@@ -1,4 +1,7 @@
 // Single serialized TinyLID worker for imported files. Live dictation is unchanged.
+// tinylid живёт в wasm-модуле tinyasr (tinylid.h — часть библиотеки): воркер
+// инстанцирует тот же файл, что и движок распознавания, отдельного tinylid.wasm нет.
+import { fetchAsrWasm } from './asrWasm';
 let worker: Worker | undefined;
 let languages: string[] = [];
 let queue: Promise<void> = Promise.resolve();
@@ -41,7 +44,7 @@ async function ready(load: () => Promise<ArrayBuffer>, signal?: AbortSignal): Pr
   signal?.throwIfAborted();
   if (worker) return worker;
   const version = generation;
-  const [model, wasm] = await Promise.all([load(), fetch(`${import.meta.env.BASE_URL}asr/tinylid.wasm`,{signal}).then(r=>{if(!r.ok) throw new Error('TinyLID WASM unavailable');return r.arrayBuffer();})]);
+  const [model, wasm] = await Promise.all([load(), fetchAsrWasm()]);
   signal?.throwIfAborted();
   if (version !== generation) throw new Error('TinyLID stopped');
   const w = new Worker(new URL('./tinylid.worker.js',import.meta.url),{type:'module'}); worker = w;

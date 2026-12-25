@@ -3,8 +3,11 @@ set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly CACHE="$ROOT/.cache"
-readonly REVISION="70dc7786290e6481693242ab9f296b6e446576e1"
-readonly TINYLID_REVISION="5fea3f090665ecec763589a5b1c5af43595e3e6d"
+# e20edf8 (2026-12-19) is the last upstream revision with the multilingual session API
+# (langs CSV + start_lang + "language" events); the single-language rework that followed
+# would break the app's language architecture. tinylid is merged into the tinyasr crate
+# since 4e02e90, so one static library carries both tinyasr.h and tinylid.h.
+readonly REVISION="e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0"
 readonly TARGET="aarch64-linux-android"
 readonly API="${ANDROID_API_LEVEL:-24}"
 readonly TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
@@ -60,49 +63,20 @@ fi
 git -C "$CACHE/source" fetch --filter=blob:none --depth 1 origin "$REVISION"
 git -C "$CACHE/source" sparse-checkout init --cone
 git -C "$CACHE/source" sparse-checkout set include src
+# An older build flow installed tinylid.h here by hand from the separate (now archived)
+# tinylid repository; checkout refuses to overwrite it, which would pin the stale header
+# against a newer revision. Remove it so the revision's own include/tinylid.h lands.
+rm -f "$CACHE/source/include/tinylid.h"
 git -C "$CACHE/source" checkout --detach -q FETCH_HEAD
 
-mkdir -p "$CACHE/tinylid-source"
-if [[ ! -d "$CACHE/tinylid-source/.git" ]]; then
-    git -C "$CACHE/tinylid-source" init -q
-fi
-if git -C "$CACHE/tinylid-source" remote get-url origin >/dev/null 2>&1; then
-    git -C "$CACHE/tinylid-source" remote set-url origin https://github.com/dkaraush/tinylid.git
-else
-    git -C "$CACHE/tinylid-source" remote add origin https://github.com/dkaraush/tinylid.git
-fi
-git -C "$CACHE/tinylid-source" fetch --depth 1 origin "$TINYLID_REVISION"
-git -C "$CACHE/tinylid-source" sparse-checkout init --cone
-git -C "$CACHE/tinylid-source" sparse-checkout set include src
-git -C "$CACHE/tinylid-source" checkout --detach -q FETCH_HEAD
-
-# Both Rust C APIs share one static archive. Building separate Rust staticlibs duplicates the
-# Rust runtime symbols at the final Android link, so bundle the two crates in a small wrapper.
-mkdir -p "$CACHE/rust-bundle/src"
-cat > "$CACHE/rust-bundle/Cargo.toml" <<'CARGO'
-[package]
-name = "tinyasr_bundle"
-version = "0.1.0"
-edition = "2024"
-
-[lib]
-crate-type = ["staticlib"]
-
-[dependencies]
-tinyasr = { path = "../source", features = ["c-api"] }
-tinylid = { path = "../tinylid-source", features = ["c-api"] }
-CARGO
-cat > "$CACHE/rust-bundle/src/lib.rs" <<'RUST'
-pub use tinyasr as tinyasr_api;
-pub use tinylid as tinylid_api;
-RUST
-
+# One crate, one static library: tinylid ships inside tinyasr since the upstream merge
+# (include/tinylid.h arrives with the sparse checkout above), so there is no second Rust
+# staticlib to bundle and no duplicated Rust runtime symbols at the final Android link.
 (
-    cd "$CACHE/rust-bundle"
+    cd "$CACHE/source"
     RUSTC="$("$rustup_bin" which rustc --toolchain "$TOOLCHAIN")" \
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker" \
-        "$rustup_bin" run "$TOOLCHAIN" cargo rustc --release --target "$TARGET" --lib --crate-type staticlib
+        "$rustup_bin" run "$TOOLCHAIN" cargo rustc --release --target "$TARGET" --lib --features c-api --crate-type staticlib
 )
-install -m 0644 "$CACHE/rust-bundle/target/$TARGET/release/libtinyasr_bundle.a" "$CACHE/libtinyasr.a"
-install -m 0644 "$CACHE/tinylid-source/include/tinylid.h" "$CACHE/source/include/tinylid.h"
+install -m 0644 "$CACHE/source/target/$TARGET/release/libtinyasr.a" "$CACHE/libtinyasr.a"
 printf 'Built %s\n' "$CACHE/libtinyasr.a"

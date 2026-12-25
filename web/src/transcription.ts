@@ -1,6 +1,7 @@
 import { gunzipSync } from 'fflate';
 import { db } from './db';
 import { attachments, type AttachmentRef } from './attachments';
+import { fetchAsrWasm } from './speech/asrWasm';
 import { fileLidVotes, warmFileLid, setFileLidKeepWarm, resetFileLid, releaseIdleFileLid } from './speech/fileLidRuntime';
 import type { SpeakerWord } from './diarization/core';
 
@@ -18,11 +19,12 @@ export function selectLanguage(languages: string[], scores: ArrayLike<number>): 
   const i = Array.from(scores).reduce((best, value, index, values) => value > values[best] ? index : best, 0);
   return scores[i] >= 0.85 && ['ru', 'en', 'uk'].includes(languages[i]) ? languages[i] : null;
 }
-const base = 'https://raw.githubusercontent.com/dkaraush/tinyasr/70dc7786290e6481693242ab9f296b6e446576e1/models/';
+const base = 'https://raw.githubusercontent.com/dkaraush/tinyasr/e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0/models/';
 export const models = [
   { name: 'en-ru-uk.tzf', archive: '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53', hash: '78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69' },
   { name: 'silero_vad.onnx', archive: '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13', hash: 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31' },
-  { name: 'tinylid.bin', archive: 'bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5', hash: '866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b' },
+  // tinylid входит в tinyasr с ревизии слияния: модель обновилась (58 → 78 языков).
+  { name: 'tinylid.bin', archive: '3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79', hash: 'fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc' },
 ] as const;
 async function hash(data: Uint8Array): Promise<string> {
   const copy = new Uint8Array(data);
@@ -34,7 +36,7 @@ export async function modelFile(spec: typeof models[number], status: (text: stri
     try { const bytes = new Uint8Array(await (await attachments.get(existing.ref)).arrayBuffer()); if (await hash(bytes) === spec.hash) return bytes.buffer; } catch { /* Re-fetch an unavailable cached model. */ }
   }
   status(`Загрузка модели ${spec.name}…`);
-  const response = await fetch(spec.name === 'tinylid.bin' ? 'https://raw.githubusercontent.com/dkaraush/tinylid/5fea3f090665ecec763589a5b1c5af43595e3e6d/tinylid.bin.gz' : base + spec.name + '.gz');
+  const response = await fetch(base + spec.name + '.gz');
   if (!response.ok) throw new Error(`Не удалось загрузить модель: HTTP ${response.status}`);
   const total = Number(response.headers.get('content-length')) || 0;
   let compressed: Uint8Array;
@@ -61,9 +63,7 @@ export async function modelFile(spec: typeof models[number], status: (text: stri
   return new Uint8Array(bytes).buffer;
 }
 export async function detectLanguage(pcm: Float32Array, model: ArrayBuffer): Promise<string | null> {
-  const response = await fetch(`${import.meta.env.BASE_URL}asr/tinylid.wasm`);
-  if (!response.ok) throw new Error('Не удалось загрузить определение языка.');
-  const wasm = await response.arrayBuffer();
+  const wasm = await fetchAsrWasm();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./speech/tinylid.worker.js', import.meta.url), {type:'module'});
     let languages: string[] = [];
@@ -101,8 +101,7 @@ export async function loadAsrEngine(): Promise<AsrEngine> {
       if (response?.ok) { helper = await response.text(); mt = mtWasm; }
     }
   }
-  const wasm = (await pick('tinyasr-relaxed.wasm')) ?? (await pick('tinyasr.wasm'));
-  if (!wasm) throw new Error('Не удалось загрузить движок распознавания.');
+  const wasm = await fetchAsrWasm();
   return { wasm, mt, helper, threads };
 }
 

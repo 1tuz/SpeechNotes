@@ -1,14 +1,20 @@
+// The NDK predefines _GNU_SOURCE for Android targets; define it for other hosts.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <jni.h>
 #include <tinyasr.h>
 #include <tinylid.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -113,6 +119,36 @@ jlong toHandle(void *handle) {
     return static_cast<jlong>(reinterpret_cast<uintptr_t>(handle));
 }
 
+// Pin the calling thread to the fastest CPU cluster (cpu_capacity within 90% of the
+// maximum, the tinyasr.h recipe) and return that cluster's core count. The library's
+// own worker threads inherit the caller's affinity, and a parallel step waits for its
+// slowest task, so one fast cluster beats mixed big/little cores. Returns 0 when the
+// sysfs capacities are unavailable: nothing is pinned, the caller decides the count.
+int pinToBigCores() {
+    int capacity[CPU_SETSIZE];
+    int count = 0, maxCapacity = 0;
+    for (; count < CPU_SETSIZE; count++) {
+        char path[64];
+        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpu_capacity", count);
+        FILE *file = fopen(path, "r");
+        if (file == nullptr) break;
+        if (fscanf(file, "%d", &capacity[count]) != 1) capacity[count] = 0;
+        fclose(file);
+        if (capacity[count] > maxCapacity) maxCapacity = capacity[count];
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    int big = 0;
+    for (int i = 0; i < count; i++) {
+        if (maxCapacity > 0 && capacity[i] * 10 >= maxCapacity * 9) {
+            CPU_SET(i, &set);
+            big++;
+        }
+    }
+    if (big > 0) sched_setaffinity(0, sizeof(set), &set);
+    return big;
+}
+
 } // namespace
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -153,6 +189,12 @@ Java_com_example_speechnotes_speech_native_TinyAsrNative_nativeCreate(
         delete handle;
         return 0;
     }
+    // Threads: pin this worker thread to the big cores right after the load (before
+    // the first session/file call, as tinyasr.h requires) and let the library spread
+    // its parallel steps over that many threads. The big-core count never exceeds
+    // the physical cores of the fastest cluster; unknown capacities keep one thread.
+    const int bigCores = pinToBigCores();
+    tinyasr_set_threads(handle->models, static_cast<uint32_t>(bigCores > 0 ? bigCores : 1));
     return toHandle(handle);
 }
 

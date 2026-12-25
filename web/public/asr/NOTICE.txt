@@ -1,8 +1,10 @@
-tinyasr.wasm and the accompanying worker are derived from tinyasr by dkaraush,
-revision 70dc7786290e6481693242ab9f296b6e446576e1, GPL-3.0-or-later.
-Source: https://github.com/dkaraush/tinyasr/tree/70dc7786290e6481693242ab9f296b6e446576e1
+tinyasr.wasm (SIMD128), tinyasr-relaxed.wasm (relaxed-SIMD), the mt builds and the
+accompanying worker are derived from tinyasr by dkaraush, revision
+e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0, GPL-3.0-or-later.
+Source: https://github.com/dkaraush/tinyasr/tree/e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0
 The tinyasr model is GPL-3.0-or-later. Silero VAD is MIT licensed.
 
-tinylid.wasm and worker: https://github.com/dkaraush/tinylid
-Model source: https://github.com/dkaraush/tinylid at revision 5fea3f090665ecec763589a5b1c5af43595e3e6d.
+tinylid (spoken language ID) is part of the tinyasr library and its WebAssembly
+module since the tinylid merge; this worker uses the same tinyasr.wasm file.
+Model source: the tinyasr tree at the revision above (models/tinylid.bin.gz).
 See THIRD_PARTY_NOTICES.md for model license status.

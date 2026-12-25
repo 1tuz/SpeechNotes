@@ -3,7 +3,7 @@ set -euo pipefail
 
 readonly ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly MODELS="$ROOT/.cache/models"
-readonly REVISION="70dc7786290e6481693242ab9f296b6e446576e1"
+readonly REVISION="e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0"
 mkdir -p "$MODELS"
 
 fetch_and_unpack() {

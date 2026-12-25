@@ -102,11 +102,13 @@ class AudioFileTranscriber(context: Context) {
                     val sessionStart = predicted?.tag
                         ?: startLanguage?.takeIf { it in selected }
                         ?: selected.first()
+                    // Файл не привязан к реальному времени: концы предложений и финальный
+                    // проход декодируются beam 4 (lowCpu оставляет промежуточные проходы greedy).
                     session = TinyAsrNative.nativeCreateSession(
                         model,
                         selected.joinToString(","),
                         sessionStart,
-                        1,
+                        4,
                         true,
                     )
                     check(session != 0L) { appContext.getString(R.string.transcriber_start_failed) }

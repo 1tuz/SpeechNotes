@@ -40,7 +40,11 @@ class TinyAsrEngine(
     @Volatile var startLanguage: String? =
         languages.firstOrNull { languageBase(it).equals(Locale.getDefault().language, ignoreCase = true) }
             ?: languages.firstOrNull(),
-    private val beam: Int = 1,
+    /**
+     * Beam width of the full-context passes. With [lowCpu] the mid-sentence refreshes stay
+     * greedy (streaming partials), while sentence-end and finish passes decode at this beam.
+     */
+    private val beam: Int = 4,
     private val lowCpu: Boolean = true,
     /** Applied to every finalized segment before it is journaled; see [updateCorrectionRules]. */
     correctionRules: List<DictionaryRule> = emptyList(),

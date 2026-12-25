@@ -27,7 +27,10 @@ class ModelDownloadManager(context: Context) {
         // Full digests are checked on download and inference workers; keep this UI check cheap.
         asr.isFile && asr.length() == ASR_SIZE &&
             vad.isFile && vad.length() == VAD_SIZE &&
-            marker.isFile && runCatching { marker.readText() == INSTALL_ID || marker.readText() == LEGACY_INSTALL_ID }.getOrDefault(false)
+            marker.isFile && runCatching {
+                val id = marker.readText()
+                id == INSTALL_ID || id == LEGACY_INSTALL_ID || id == LEGACY_INSTALL_ID_V2
+            }.getOrDefault(false)
     }
 
     /** Exact bytes occupied by the verified model files, excluding the install marker. */
@@ -200,18 +203,21 @@ class ModelDownloadManager(context: Context) {
         private const val LID_NAME = "tinylid.bin"
         private const val INSTALL_MARKER = "install.ok"
         private const val LEGACY_INSTALL_ID = "tinyasr-model-set-v1\n78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69\nf6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31\n"
-        private const val INSTALL_ID = "tinyasr-model-set-v2\n78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69\nf6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31\n866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b\n"
+        // v2 markers keep the set accepted as installed: the ASR and VAD bytes are unchanged,
+        // so only the tinylid refresh actually re-downloads (installModel copies verified files).
+        private const val LEGACY_INSTALL_ID_V2 = "tinyasr-model-set-v2\n78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69\nf6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31\n866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b\n"
+        private const val INSTALL_ID = "tinyasr-model-set-v3\n78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69\nf6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31\nfd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc\n"
         private const val ASR_SIZE = 38_257_705L
         private const val VAD_SIZE = 2_204_103L
-        private const val LID_SIZE = 4_438_743L
-        private const val ASR_URL = "https://raw.githubusercontent.com/dkaraush/tinyasr/70dc7786290e6481693242ab9f296b6e446576e1/models"
-        private const val LID_URL = "https://raw.githubusercontent.com/dkaraush/tinylid/5fea3f090665ecec763589a5b1c5af43595e3e6d"
+        private const val LID_SIZE = 4_443_098L
+        private const val ASR_URL = "https://raw.githubusercontent.com/dkaraush/tinyasr/e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0/models"
+        private const val LID_URL = ASR_URL
         private const val ASR_ARCHIVE_SHA256 = "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
         private const val VAD_ARCHIVE_SHA256 = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
-        private const val LID_ARCHIVE_SHA256 = "bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5"
+        private const val LID_ARCHIVE_SHA256 = "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79"
         private const val ASR_SHA256 = "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
         private const val VAD_SHA256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
-        private const val LID_SHA256 = "866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b"
+        private const val LID_SHA256 = "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
         private val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "speech-model-download") }
         private val installLock = Any()
     }

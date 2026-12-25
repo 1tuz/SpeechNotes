@@ -2,9 +2,9 @@
 
 ## Локальная сборка tinyasr
 
-- [tinyasr](https://github.com/dkaraush/tinyasr/tree/70dc7786290e6481693242ab9f296b6e446576e1), библиотека и модель `en-ru-uk.tzf`: [GPL-3.0-or-later](https://github.com/dkaraush/tinyasr/blob/70dc7786290e6481693242ab9f296b6e446576e1/LICENSE). Исходный код и архив модели берутся из указанного коммита; SHA-256 архива проверяет `fetch-models.sh`.
+- [tinyasr](https://github.com/dkaraush/tinyasr/tree/e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0), библиотека и модель `en-ru-uk.tzf`: [GPL-3.0-or-later](https://github.com/dkaraush/tinyasr/blob/e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0/LICENSE). Исходный код и архив модели берутся из указанного коммита; SHA-256 архива проверяет `fetch-models.sh`.
 - [Silero VAD](https://github.com/snakers4/silero-vad), модель `silero_vad.onnx` из репозитория tinyasr: [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE).
-- [tinylid](https://github.com/dkaraush/tinylid), отдельная модель определения языка `tinylid.bin` (ревизия `5fea3f090665ecec763589a5b1c5af43595e3e6d`, SHA-256 распакованного файла `866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b`) и Rust C API. В публичном дереве этой ревизии нет файла лицензии; проект загружает модель отдельно в приватное хранилище по запросу пользователя и не включает её в APK. Это не подтверждает права на распространение модели или кода tinylid.
+- [tinylid](https://github.com/dkaraush/tinylid), определение языка: исходный код и модель `tinylid.bin` влиты в дерево tinyasr (архивный отдельный репозиторий заморожен 2026-12-15). Модель `tinylid.bin` (78 языков) и C API `tinylid.h` берутся из того же коммита tinyasr `e20edf8ddb7e5b29e5565ad5bbf35b15285e59f0`, SHA-256 распакованного файла `fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc`. Проект загружает модель отдельно в приватное хранилище по запросу пользователя и не включает её в APK. Это не подтверждает права на распространение модели tinylid.
 
 Нативная библиотека tinyasr входит в основной `arm64-v8a` APK; веса tinyasr и Silero VAD приложение загружает при первом запуске из закреплённого коммита. Распространение APK с tinyasr требует соблюдения GPL-3.0-or-later, в том числе предоставления соответствующего исходного кода приложения и текста лицензии. Нынешний репозиторий не объявляет отдельную лицензию для собственного кода приложения.
 

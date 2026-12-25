@@ -90,6 +90,18 @@ await new Promise(r => setTimeout(r, 14000));
 const committed = await page.evaluate(() => document.querySelector('.transcript-text')?.textContent?.slice(0, 90) ?? '');
 ok('живой текст распознан', committed.trim().length > 15, committed);
 
+// Промежуточный текст: partial-события воркера видны в UI во время записи
+// (после commit спан на мгновение пуст — опрашиваем, пока не появится).
+let partial = '';
+try {
+  await page.waitForFunction(() => {
+    const span = document.querySelector('.transcript-text .partial');
+    return span !== null && (span.textContent ?? '').trim().length > 0;
+  }, { timeout: 20000, polling: 1000 });
+  partial = await page.evaluate(() => document.querySelector('.transcript-text .partial')?.textContent ?? '');
+} catch { /* пустой partial провалит проверку ниже с диагностикой */ }
+ok('промежуточный текст виден во время записи', partial.trim().length > 0, partial.slice(0, 60));
+
 // Сохранить: заметка сохранится сразу, диаризация доразметит после остановки.
 await page.evaluate(() => [...document.querySelectorAll('.record-button')].find(b => b.textContent.includes('Сохранить'))?.click());
 // Ждём конца finishing: либо редактор с заметкой, либо снекбар.

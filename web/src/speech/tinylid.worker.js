@@ -1,11 +1,14 @@
 
-// tinylid (spoken language ID, WebAssembly): {type:"init", wasm, model} -> {type:"ready", langs};
-// {type:"predict", id, x} -> {type:"probs", id, probs} (16 kHz mono, the clip's real length)
+// tinylid (spoken language ID) is part of the tinyasr module (tinylid.h in the same
+// library): one wasm file for the ASR engine and this worker. {type:"init", wasm, model}
+// -> {type:"ready", langs}; {type:"predict", id, x} -> {type:"probs", id, probs}
+// (16 kHz mono, the clip's real length)
 let ex, h, n;
 onmessage = ev => {
   const m = ev.data;
   if (m.type === "init") {
-    ex = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), {}).exports;
+    // The tinyasr module imports env.now; a single-threaded tinylid instance needs nothing else.
+    ex = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now: () => performance.now() / 1000 } }).exports;
     const b = new Uint8Array(m.model), p = ex.tinylid_alloc(b.length);
     new Uint8Array(ex.memory.buffer, p, b.length).set(b);
     h = ex.tinylid_load(p, b.length); ex.tinylid_dealloc(p, b.length);

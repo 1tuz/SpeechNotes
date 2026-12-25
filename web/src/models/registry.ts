@@ -33,14 +33,14 @@ const DIARIZATION_DOWNLOAD_BYTES = 23_984_001;
 const AI_MODEL_BYTES: Record<string, number> = { q4f16: 298_000_000, q4: 348_000_000 };
 
 // Метаданные объёма загрузки. Для speech — сумма content-length закреплённых .gz-архивов
-// (хэши в transcription.ts фиксируют ревизию, значения сверены 2026-12-09):
-// en-ru-uk.tzf.gz 33 400 935 + silero_vad.onnx.gz 1 936 861 + tinylid.bin.gz 3 873 157.
-// Размер установленной модели (~44.9 МБ) больше, потому что хранится распакованное.
+// (хэши в transcription.ts фиксируют ревизию, значения сверены 2026-12-24):
+// en-ru-uk.tzf.gz 33 400 935 + silero_vad.onnx.gz 1 936 861 + tinylid.bin.gz 3 878 012.
+// Размер установленной модели (~45 МБ) больше, потому что хранится распакованное.
 // Для OCR — размеры локальных .tar из public/ocr (проверены тем же свершением).
 // Для AI — размеры LFS-файлов onnx-community/gemma-3-270m-it-ONNX из HF API; точный
 // объём зависит от dtype (q4f16 ≈ 298 МБ, q4 ≈ 348 МБ) и набора файлов токенизатора,
 // поэтому показывается приближение.
-const SPEECH_DOWNLOAD_BYTES = 39_210_953;
+const SPEECH_DOWNLOAD_BYTES = 39_215_808;
 const OCR_DOWNLOAD_BYTES = 12_922_880;
 
 async function storedSize(ids: string[]): Promise<number | null> {
@@ -145,7 +145,7 @@ export async function downloadModel(id: ModelCard['id'], onStatus: (status: Mode
   if (id === 'speech') {
     // modelFile шлёт текстовые статусы с именами файлов; для карточки разбираем их
     // и сводим в байт-взвешенный процент по трём файлам пака.
-    const weights: Record<string, number> = { 'en-ru-uk.tzf': 33_400_935, 'silero_vad.onnx': 1_936_861, 'tinylid.bin': 3_873_157 };
+    const weights: Record<string, number> = { 'en-ru-uk.tzf': 33_400_935, 'silero_vad.onnx': 1_936_861, 'tinylid.bin': 3_878_012 };
     const percents = new Map<string, number | null>(Object.keys(weights).map((name) => [name, null]));
     const weightSum = Object.values(weights).reduce((a, b) => a + b, 0);
     const emitDownload = () => {

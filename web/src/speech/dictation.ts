@@ -9,6 +9,7 @@ export type DictationCallbacks = {
   level: (rms: number) => void;
   speech: (seconds: number) => void;
   commit: (words: Word[]) => void;
+  partial: (text: string) => void;
   language: (code: string | null) => void;
   error: (message: string) => void;
 };
@@ -24,6 +25,24 @@ function pickRecorderMime(): string {
 }
 
 const DETECT_AFTER_SAMPLES = 16000 * 3;
+
+// Промежуточный текст события "partial": слова из open и tail, склеенные как
+// у commit (join=true прижимает токен к предыдущему слову).
+function partialWords(open: unknown, tail: unknown): string {
+  let text = '';
+  for (const words of [open, tail]) {
+    if (!Array.isArray(words)) continue;
+    for (const word of words) {
+      const token = typeof word === 'object' && word !== null && typeof (word as { text?: unknown }).text === 'string'
+        ? ((word as { text: string }).text).trim()
+        : '';
+      if (!token) continue;
+      if (text && !(word as { join?: unknown }).join) text += ' ';
+      text += token;
+    }
+  }
+  return text;
+}
 
 export class DictationController {
   private stream: MediaStream | undefined;
@@ -147,7 +166,7 @@ export class DictationController {
           this.modelsLoaded = true;
           this.tryStartSession();
         } else if (data.type === 'events') {
-          for (const e of data.ev) if (e.type === 'commit') this.onCommit(e.words);
+          this.onEvents(data.ev);
         } else if (data.type === 'error') {
           this.cb?.error(String(data.text || 'Ошибка распознавания.'));
         }
@@ -228,6 +247,17 @@ export class DictationController {
     for (const chunk of this.pending) this.asr.postMessage({ type: 'audio', x: chunk }, [chunk.buffer]);
     this.pending = [];
     this.pendingSamples = 0;
+  }
+
+  private onEvents(ev: Array<{ type?: string; open?: unknown; tail?: unknown; words?: Word[] }>) {
+    // Последнее событие в пачке решает: commit гасит промежуточный текст (слова
+    // перешли в финальные), свежий partial — показывает новый хвост.
+    let partial: string | null = null;
+    for (const e of ev) {
+      if (e.type === 'commit') { this.onCommit(e.words ?? []); partial = ''; }
+      else if (e.type === 'partial') partial = partialWords(e.open, e.tail);
+    }
+    if (partial !== null) this.cb?.partial(partial);
   }
 
   private onCommit(newWords: Word[]) {
