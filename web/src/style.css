@@ -490,3 +490,8 @@ time { font-size: 12px; line-height: 16px; color: var(--muted); opacity: 0.7 }
 @media (min-width: 1100px) {
   .top .search { position: absolute; left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 560px)); max-width: 720px }
 }
+
+@media (hover: hover) and (forced-colors: none) {
+  .list, .md-editor { scrollbar-width: thin; scrollbar-color: transparent transparent }
+  .list:is(:hover, :focus-within), .md-editor:is(:hover, :focus-within) { scrollbar-color: var(--outline) transparent }
+}

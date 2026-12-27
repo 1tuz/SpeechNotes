@@ -26,6 +26,7 @@
   let settings = false;
   let settingsView: 'main' | 'models' = 'main';
   let theme: 'system' | 'light' | 'dark' = 'system';
+  let dark = false;
   let palette = 'metal';
   let fastStart = false;
   let saveState: 'saving' | 'saved' | 'error' = 'saved';
@@ -95,12 +96,12 @@
   function setTheme(value: 'system' | 'light' | 'dark') {
     theme = value;
     try { localStorage.setItem('speech-notes-theme', value); } catch { error = 'Не удалось сохранить настройку темы.'; }
-    applyTheme(palette, theme);
+    dark = applyTheme(palette, theme);
   }
   function setPalette(id: string) {
     palette = id;
     try { localStorage.setItem('speech-notes-palette', id); localStorage.removeItem('speechnotes-palette'); } catch { error = 'Не удалось сохранить настройку палитры.'; }
-    applyTheme(palette, theme);
+    dark = applyTheme(palette, theme);
   }
   // «Быстрый запуск моделей»: включённый прогрев переживает перезагрузку —
   // применяем и при старте, и при переключении.
@@ -143,9 +144,9 @@
         void import('./fastStart').then((module) => module.applyFastStart(true));
       }
     } catch {}
-    applyTheme(palette, theme);
+    dark = applyTheme(palette, theme);
     const media = matchMedia('(prefers-color-scheme: dark)');
-    const onSystemChange = () => { if (theme === 'system') applyTheme(palette, theme); };
+    const onSystemChange = () => { if (theme === 'system') dark = applyTheme(palette, theme); };
     media.addEventListener?.('change', onSystemChange);
     void (async () => {
       try { notes = await db.notes.toArray(); navigator.storage?.persist?.().catch(() => {}); }
@@ -466,6 +467,8 @@
       query={query}
       creating={creating}
       {sidebarOpen}
+      {dark}
+      onToggleTheme={() => setTheme(dark ? 'light' : 'dark')}
       onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
       onSearch={(value) => (query = value)}
       onToggleMenu={() => (creating = !creating)}
