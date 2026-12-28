@@ -4,21 +4,36 @@
   import { paletteList, palettePreview } from '../theme';
   import { modelCards, formatBytes, type ModelCard } from '../models/registry';
 
-  export let theme: 'system' | 'light' | 'dark' = 'system';
-  export let palette = 'metal';
-  export let fastStart = false;
-  export let onBack: () => void = () => {};
-  export let onTheme: (value: 'system' | 'light' | 'dark') => void = () => {};
-  export let onPalette: (id: string) => void = () => {};
-  export let onModels: () => void = () => {};
-  export let onFastStart: (value: boolean) => void = () => {};
-  export let onCacheReset: () => void = () => {};
-  export let onCheckUpdates: () => void = () => {};
+  interface Props {
+    theme?: 'system' | 'light' | 'dark';
+    palette?: string;
+    fastStart?: boolean;
+    onBack?: () => void;
+    onTheme?: (value: 'system' | 'light' | 'dark') => void;
+    onPalette?: (id: string) => void;
+    onModels?: () => void;
+    onFastStart?: (value: boolean) => void;
+    onCacheReset?: () => void;
+    onCheckUpdates?: () => void;
+  }
 
-  $: paletteName = paletteList.find((item) => item.id === palette)?.name ?? palette;
-  let modelsSummary: { installed: number; total: number; bytes: number } | null = null;
-  let showPalette = false;
-  let showCacheReset = false;
+  let {
+    theme = 'system',
+    palette = 'metal',
+    fastStart = false,
+    onBack = () => {},
+    onTheme = () => {},
+    onPalette = () => {},
+    onModels = () => {},
+    onFastStart = () => {},
+    onCacheReset = () => {},
+    onCheckUpdates = () => {}
+  }: Props = $props();
+
+  let paletteName = $derived(paletteList.find((item) => item.id === palette)?.name ?? palette);
+  let modelsSummary: { installed: number; total: number; bytes: number } | null = $state(null);
+  let showPalette = $state(false);
+  let showCacheReset = $state(false);
   onMount(() => {
     void modelCards().then((cards: ModelCard[]) => {
       modelsSummary = {
@@ -35,7 +50,7 @@
 </script>
 
 <header class="editor-top">
-  <button class="icon" aria-label="Назад" on:click={onBack}><Icon name="arrow_back" /></button>
+  <button class="icon" aria-label="Назад" onclick={onBack}><Icon name="arrow_back" /></button>
   <span class="settings-title">Настройки</span>
 </header>
 <section class="settings-content" aria-label="Настройки приложения">
@@ -44,12 +59,12 @@
     <p class="settings-description">Тема приложения</p>
     <div class="segmented" role="radiogroup" aria-label="Тема приложения">
       {#each [['system', 'Система'], ['light', 'Светлая'], ['dark', 'Тёмная']] as [value, label]}
-        <button role="radio" aria-checked={theme === value} class="segment" class:segment-selected={theme === value} on:click={() => onTheme(value as 'system' | 'light' | 'dark')}>{label}</button>
+        <button role="radio" aria-checked={theme === value} class={["segment", { "segment-selected": theme === value }]} onclick={() => onTheme(value as 'system' | 'light' | 'dark')}>{label}</button>
       {/each}
     </div>
   </div>
   <div class="settings-card models-row-card">
-    <button class="models-row" on:click={() => (showPalette = true)}>
+    <button class="models-row" onclick={() => (showPalette = true)}>
       <span class="palette-preview models-row-icon" style:background={palettePreview(palette).bg}><span class="palette-accent" style:background={palettePreview(palette).accent}></span></span>
       <span class="models-row-text">
         <span class="models-row-title">Палитра</span>
@@ -66,11 +81,11 @@
         <span class="models-row-title">Быстрый запуск моделей</span>
         <span class="models-row-sub models-row-sub-wrap">Подготавливать модели заранее и сохранять их в памяти. Ускоряет начало обработки, но увеличивает потребление оперативной памяти</span>
       </span>
-      <button class="switch" role="switch" aria-checked={fastStart} aria-label="Быстрый запуск моделей" on:click={() => onFastStart(!fastStart)}><span class="switch-thumb"></span></button>
+      <button class="switch" role="switch" aria-checked={fastStart} aria-label="Быстрый запуск моделей" onclick={() => onFastStart(!fastStart)}><span class="switch-thumb"></span></button>
     </div>
   </div>
   <div class="settings-card models-row-card">
-    <button class="models-row" on:click={onModels}>
+    <button class="models-row" onclick={onModels}>
       <span class="model-icon models-row-icon"><Icon name="memory" /></span>
       <span class="models-row-text">
         <span class="models-row-title">Модели</span>
@@ -90,7 +105,7 @@
     </div>
   </div>
   <div class="settings-card models-row-card">
-    <button class="models-row" on:click={onCheckUpdates}>
+    <button class="models-row" onclick={onCheckUpdates}>
       <span class="model-icon models-row-icon"><Icon name="system_update" /></span>
       <span class="models-row-text">
         <span class="models-row-title">Проверить обновления</span>
@@ -100,7 +115,7 @@
   </div>
   <h2>Хранилище</h2>
   <div class="settings-card models-row-card">
-    <button class="models-row" on:click={() => (showCacheReset = true)}>
+    <button class="models-row" onclick={() => (showCacheReset = true)}>
       <span class="model-icon models-row-icon models-row-danger"><Icon name="delete" /></span>
       <span class="models-row-text">
         <span class="models-row-title">Сбросить кэш</span>
@@ -111,13 +126,13 @@
 </section>
 
 {#if showPalette}
-  <div class="dialog-scrim" role="presentation" on:click|self={() => (showPalette = false)}>
+  <div class="dialog-scrim" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) showPalette = false; }}>
     <div class="dialog dialog-wide" role="dialog" aria-modal="true" aria-label="Палитра">
       <h2>Палитра</h2>
       <div class="palette-scroll">
         <div class="palette-grid" role="radiogroup" aria-label="Палитра">
           {#each paletteList as item (item.id)}
-            <button role="radio" aria-checked={palette === item.id} class="palette-chip" class:palette-selected={palette === item.id} on:click={() => pick(item.id)}>
+            <button role="radio" aria-checked={palette === item.id} class={["palette-chip", { "palette-selected": palette === item.id }]} onclick={() => pick(item.id)}>
               <span class="palette-preview" style:background={palettePreview(item.id).bg}><span class="palette-accent" style:background={palettePreview(item.id).accent}></span></span>
               <span class="palette-name">{item.name}</span>
             </button>
@@ -125,20 +140,20 @@
         </div>
       </div>
       <div class="dialog-actions">
-        <button on:click={() => (showPalette = false)}>Закрыть</button>
+        <button onclick={() => (showPalette = false)}>Закрыть</button>
       </div>
     </div>
   </div>
 {/if}
 
 {#if showCacheReset}
-  <div class="dialog-scrim" role="presentation" on:click|self={() => (showCacheReset = false)}>
+  <div class="dialog-scrim" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) showCacheReset = false; }}>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-label="Сбросить кэш?">
       <h2>Сбросить кэш?</h2>
       <p>Будут удалены кэш браузера и загруженные модели (распознавание речи, улучшение текста, распознавание текста). Заметки и их аудио останутся. После сброса приложение перезагрузится.</p>
       <div class="dialog-actions">
-        <button on:click={() => (showCacheReset = false)}>Отмена</button>
-        <button class="danger" on:click={() => { showCacheReset = false; onCacheReset(); }}>Сбросить</button>
+        <button onclick={() => (showCacheReset = false)}>Отмена</button>
+        <button class="danger" onclick={() => { showCacheReset = false; onCacheReset(); }}>Сбросить</button>
       </div>
     </div>
   </div>

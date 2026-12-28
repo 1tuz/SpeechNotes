@@ -1,6 +1,10 @@
 <script lang="ts">
   import icons from './icons.json';
-  export let name: keyof typeof icons;
+  interface Props {
+    name: keyof typeof icons;
+  }
+
+  let { name }: Props = $props();
   // Иконки из набора Material Symbols (24px-сетка, их догружает scripts/fetch-icons.mjs)
   // живут в координатах 0..24; остальной набор — старая 960-сетка Material Icons.
   const SYMBOLS_24 = new Set(['auto_awesome', 'dark_mode', 'error_outline', 'group', 'light_mode', 'push_pin']);

@@ -1,12 +1,16 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { BAR_MAX_WIDTH, BAR_MIN_HEIGHT, BAR_MIN_WIDTH, BAR_PITCH, MAX_BARS, barShape, type WaveformMeter } from '../speech/waveform';
 
-  export let meter: WaveformMeter;
-  export let active = true;
-  export let height = 64;
+  interface Props {
+    meter: WaveformMeter;
+    active?: boolean;
+    height?: number;
+  }
 
-  let canvas: HTMLCanvasElement;
+  let { meter, active = true, height = 64 }: Props = $props();
+
+  let canvas = $state<HTMLCanvasElement>();
   let frame: number | undefined;
   let lastFrameMillis = 0;
   let wasActive = false;
@@ -62,8 +66,7 @@
       wasActive = false;
     }
   }
-  $: syncLoop();
-  onMount(() => { syncLoop(); });
+  $effect(() => { syncLoop(); });
   onDestroy(() => { if (frame) cancelAnimationFrame(frame); frame = undefined; });
 </script>
 

@@ -7,27 +7,35 @@
 
   type IconName = keyof typeof icons;
 
-  export let text: string;
-  export let onApplyText: (markdown: string) => void = () => {};
-  export let onApplyTitle: (title: string) => void = () => {};
-  export let onError: (message: string) => void = () => {};
-  // Генерация блокирует применение обновления приложения.
-  export let onBusyChange: (delta: number) => void = () => {};
+  interface Props {
+    text: string;
+    onApplyText?: (markdown: string) => void;
+    onApplyTitle?: (title: string) => void;
+    onError?: (message: string) => void;
+    // Генерация блокирует применение обновления приложения.
+    onBusyChange?: (delta: number) => void;
+  }
+
+  let {
+    text,
+    onApplyText = () => {},
+    onApplyTitle = () => {},
+    onError = () => {},
+    onBusyChange = () => {}
+  }: Props = $props();
 
   type Phase = 'idle' | 'running' | 'result';
-  let phase: Phase = 'idle';
-  let operation: AiOperationId = 'PROOFREAD';
-  let source = '';
-  let result = '';
-  let unchangedChunks = 0;
-  let progress: AiProgress | null = null;
-  let cancelling = false;
-  let menuOpen = false;
-  let tab: 'original' | 'changes' | 'result' = 'original';
+  let phase = $state<Phase>('idle');
+  let operation: AiOperationId = $state('PROOFREAD');
+  let source = $state('');
+  let result = $state('');
+  let unchangedChunks = $state(0);
+  let progress: AiProgress | null = $state(null);
+  let cancelling = $state(false);
+  let menuOpen = $state(false);
+  let tab: 'original' | 'changes' | 'result' = $state('original');
 
   type DiffPart = { kind: 'added' | 'removed' | 'same'; value: string };
-  $: parts = buildParts(source, result);
-  $: tabsAvailable = phase === 'result';
 
   function buildParts(original: string, changed: string): DiffPart[] {
     if (!original || !changed || original === changed) return [];
@@ -98,21 +106,23 @@
     result = '';
     source = '';
   }
+  let parts = $derived(buildParts(source, result));
+  let tabsAvailable = $derived(phase === 'result');
 </script>
 
 {#if phase === 'idle'}
   <div class="ai-menu-host">
-    <button class="icon ai-menu-trigger" aria-label="Улучшить текст" title="Улучшить текст" aria-expanded={menuOpen} disabled={!text.trim()} on:click={() => menuOpen = !menuOpen}><Icon name="auto_awesome" /></button>
+    <button class="icon ai-menu-trigger" aria-label="Улучшить текст" title="Улучшить текст" aria-expanded={menuOpen} disabled={!text.trim()} onclick={() => menuOpen = !menuOpen}><Icon name="auto_awesome" /></button>
     {#if menuOpen}<div class="ai-menu popup">
       {#each Object.values(AI_OPERATIONS) as item (item.id)}
-        <button on:click={() => { menuOpen = false; void run(item.id); }}><Icon name={item.icon as IconName} /><span>{item.label}</span></button>
+        <button onclick={() => { menuOpen = false; void run(item.id); }}><Icon name={item.icon as IconName} /><span>{item.label}</span></button>
       {/each}
     </div>{/if}
   </div>
   <div class="ai-bar" role="toolbar" aria-label="Улучшение текста">
     <span class="ai-bar-label"><Icon name="auto_awesome" />Улучшить</span>
     {#each Object.values(AI_OPERATIONS) as item (item.id)}
-      <button class="ai-action" on:click={() => run(item.id)} disabled={!text.trim()}>
+      <button class="ai-action" onclick={() => run(item.id)} disabled={!text.trim()}>
         <Icon name={item.icon as IconName} /><span>{item.label}</span>
       </button>
     {/each}
@@ -131,14 +141,14 @@
         <span class="ai-chunks">Обработано {progress.chunksDone} из {progress.chunksTotal}</span>
       {/if}
     </div>
-    <button class="ai-text-button" on:click={cancelRun}>{cancelling ? 'Отмена…' : 'Отмена'}</button>
+    <button class="ai-text-button" onclick={cancelRun}>{cancelling ? 'Отмена…' : 'Отмена'}</button>
   </div>
 {:else}
   <div class="ai-review">
     {#if operation !== 'TITLE'}
       <div class="segmented ai-tabs" role="radiogroup" aria-label="Вкладки предпросмотра">
         {#each [['original', 'Оригинал'], ['changes', 'Изменения'], ['result', 'Результат']] as [value, label]}
-          <button role="radio" aria-checked={tab === value} class="segment" class:segment-selected={tab === value} on:click={() => (tab = value as 'original' | 'changes' | 'result')}>{label}</button>
+          <button role="radio" aria-checked={tab === value} class={["segment", { "segment-selected": tab === value }]} onclick={() => (tab = value as 'original' | 'changes' | 'result')}>{label}</button>
         {/each}
       </div>
     {/if}
@@ -169,8 +179,8 @@
         <span>Изменения готовы</span>
         {#if unchangedChunks > 0}<span class="ai-unchanged">Фрагментов оставлено без изменений: {unchangedChunks}</span>{/if}
       </div>
-      <button class="ai-text-button" on:click={dismiss}>Отмена</button>
-      <button class="ai-apply" on:click={apply}>Применить</button>
+      <button class="ai-text-button" onclick={dismiss}>Отмена</button>
+      <button class="ai-apply" onclick={apply}>Применить</button>
     </div>
   </div>
 {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import NoteList from './components/NoteList.svelte';
   import EditorScreen from './screens/EditorScreen.svelte';
   import RecordingScreen from './screens/RecordingScreen.svelte';
@@ -17,42 +17,42 @@
   import Icon from './Icon.svelte';
   import type { Word } from './transcription';
 
-  let notes: Note[] = [];
-  let active: Note | null = null;
-  let query = '';
-  let creating = false;
-  let sidebarOpen = true;
-  let error = '';
-  let settings = false;
-  let settingsView: 'main' | 'models' = 'main';
-  let theme: 'system' | 'light' | 'dark' = 'system';
-  let dark = false;
-  let palette = 'metal';
-  let fastStart = false;
-  let saveState: 'saving' | 'saved' | 'error' = 'saved';
+  let notes: Note[] = $state.raw([]);
+  let active: Note | null = $state.raw(null);
+  let query = $state('');
+  let creating = $state(false);
+  let sidebarOpen = $state(true);
+  let error = $state('');
+  let settings = $state(false);
+  let settingsView: 'main' | 'models' = $state('main');
+  let theme: 'system' | 'light' | 'dark' = $state('system');
+  let dark = $state(false);
+  let palette = $state('metal');
+  let fastStart = $state(false);
+  let saveState: 'saving' | 'saved' | 'error' = $state('saved');
   let saveQueue = Promise.resolve();
   let saveRevision = 0;
   let importKind: 'image' | 'audio' = 'image';
-  let importInput: HTMLInputElement;
-  let editorScreen: EditorScreen;
-  let captureInput: HTMLInputElement;
-  let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = null;
-  let welcomePending = false;
-  let showWelcome = false;
+  let importInput: HTMLInputElement | undefined = $state();
+  let editorScreen: EditorScreen | undefined = $state();
+  let captureInput: HTMLInputElement | undefined = $state();
+  let dialog: { title: string; text: string; confirm: string; danger: boolean; run: () => void; onDismiss?: () => void } | null = $state(null);
+  let welcomePending = $state(false);
+  let showWelcome = $state(false);
   let snackbarTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Обновление PWA: диалог показывается только когда ни одна операция не может
   // пострадать от перезагрузки; пропущенное обновление не предлагается повторно
   // в текущей сессии, новая версия (другой воркер) предложится снова.
-  let pendingUpdate: ServiceWorker | null = null;
-  let pendingUpdateVersion: string | null = null;
-  let skippedUpdate: ServiceWorker | null = null;
-  let updateApplying = false;
-  let manualUpdate = false;
+  let pendingUpdate: ServiceWorker | null = $state(null);
+  let pendingUpdateVersion: string | null = $state(null);
+  let skippedUpdate: ServiceWorker | null = $state(null);
+  let updateApplying = $state(false);
+  let manualUpdate = $state(false);
   let updateWatcher: ReturnType<typeof watchWebUpdates> | undefined;
-  let importing = 0;
-  let modelOperations = 0;
-  let initializing = true;
+  let importing = $state(0);
+  let modelOperations = $state(0);
+  let initializing = $state(true);
 
   // Быстрые подтверждения гаснут сами (как Short-снекбар Android); ошибки остаются.
   const TRANSIENT_SNACKBARS = new Set(['Заметка сохранена', 'Транскрипция скопирована']);
@@ -63,23 +63,23 @@
     if (TRANSIENT_SNACKBARS.has(message)) snackbarTimer = setTimeout(() => { error = ''; snackbarTimer = undefined; }, 4000);
   }
 
-  let recording = false;
-  let paused = false;
-  let finishing = false;
-  let cancelling = false;
-  let seconds = 0;
+  let recording = $state(false);
+  let paused = $state(false);
+  let finishing = $state(false);
+  let cancelling = $state(false);
+  let seconds = $state(0);
   let dictation: DictationController | undefined;
-  let meter: WaveformMeter | undefined;
-  let dictError = '';
-  let dictLanguage: string | null = null;
-  let committedText = '';
-  let partialText = '';
-  let diarization = false;
-  let diarizationStatus = '';
-  let diarizationAbort: AbortController | undefined;
-  let recoveryUrl = '';
-  let attachmentUrl = '';
-  let attachmentKey = '';
+  let meter: WaveformMeter | undefined = $state();
+  let dictError = $state('');
+  let dictLanguage: string | null = $state(null);
+  let committedText = $state('');
+  let partialText = $state('');
+  let diarization = $state(false);
+  let diarizationStatus = $state('');
+  let diarizationAbort: AbortController | undefined = $state();
+  let recoveryUrl = $state('');
+  let attachmentUrl = $state('');
+  const attachmentKey = $derived.by(() => active?.attachment?.id || (active?.audio ? 'legacy-' + active.id : ''));
   let attachmentVersion = 0;
 
   // Слова коммитов приходят порциями; правило склейки — как в transcriptWords.
@@ -247,6 +247,7 @@
   }
   function openImport(kind: 'image' | 'audio') {
     importKind = kind;
+    if (!importInput) return;
     importInput.accept = kind === 'image' ? 'image/*' : 'audio/*,video/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm,.amr,.aif,.aiff,.mp4,.m4v,.mov,.mkv';
     importInput.click();
   }
@@ -389,11 +390,6 @@
     settingsView = 'main'; settings = true; creating = false;
   }
 
-  // Обновление предлагается, когда приложение в покое: идёт запись/сохранение/импорт,
-  // распознавание или AI, открыты диалоги и приветствие, либо есть несохранённый текст.
-  // В настройках диалог появляется только после ручной проверки, чтобы не мешать.
-  $: updateSafe = !initializing && !modelOperations && !recording && !finishing && !cancelling && !importing && !dialog && !showWelcome && !welcomePending && !creating && !recoveryUrl && saveState === 'saved';
-  $: showUpdate = !!pendingUpdate && pendingUpdate !== skippedUpdate && updateSafe && (!settings || (manualUpdate && settingsView === 'main'));
   function skipUpdate() {
     skippedUpdate = pendingUpdate;
     manualUpdate = false;
@@ -424,7 +420,6 @@
       showMessage('Не удалось обновить приложение. Повторите попытку.');
     }
   }
-  $: if (welcomePending && !dialog && !recording) { showWelcome = true; welcomePending = false; }
   function finishWelcome(openModels: boolean) {
     try { localStorage.setItem('speech-notes-models-welcome', 'done'); } catch { /* доступ к настройкам может быть отключён */ }
     showWelcome = false;
@@ -438,10 +433,6 @@
       if (search?.getClientRects().length) { event.preventDefault(); search.focus(); search.select(); }
     }
   }
-  $: {
-    const key = active?.attachment?.id || (active?.audio ? 'legacy-' + active.id : '');
-    if (key !== attachmentKey) { attachmentKey = key; void loadAttachment(active); }
-  }
   async function loadAttachment(note: Note | null) {
     const version = ++attachmentVersion;
     if (attachmentUrl) URL.revokeObjectURL(attachmentUrl);
@@ -452,15 +443,28 @@
       if (data && version === attachmentVersion) attachmentUrl = URL.createObjectURL(data);
     } catch { if (version === attachmentVersion) error = 'Не удалось открыть вложение.'; }
   }
+  $effect.pre(() => {
+    if (welcomePending && !dialog && !recording) { showWelcome = true; welcomePending = false; }
+  });
+  // Обновление предлагается, когда приложение в покое: идёт запись/сохранение/импорт,
+  // распознавание или AI, открыты диалоги и приветствие, либо есть несохранённый текст.
+  // В настройках диалог появляется только после ручной проверки, чтобы не мешать.
+  let updateSafe = $derived(!initializing && !modelOperations && !recording && !finishing && !cancelling && !importing && !dialog && !showWelcome && !welcomePending && !creating && !recoveryUrl && saveState === 'saved');
+  let showUpdate = $derived(!!pendingUpdate && pendingUpdate !== skippedUpdate && updateSafe && (!settings || (manualUpdate && settingsView === 'main')));
+  $effect.pre(() => {
+    // При правке текста сохраняем URL уже открытого вложения.
+    attachmentKey;
+    untrack(() => { void loadAttachment(active); });
+  });
 </script>
 
-<svelte:window on:dragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} on:drop={handleDrop} on:paste={handlePaste} on:keydown={handleKeydown} />
-<div class="app" class:recording-active={recording} inert={showUpdate}>
+<svelte:window ondragover={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }} ondrop={handleDrop} onpaste={handlePaste} onkeydown={handleKeydown} />
+<div class={['app', { 'recording-active': recording }]} inert={showUpdate}>
   <nav class="navigation-rail" aria-label="Основная навигация" inert={recording}>
-    <button class:nav-selected={!settings} aria-current={!settings ? 'page' : undefined} title="Заметки" on:click={showNotes}><Icon name="short_text" /><span>Заметки</span></button>
-    <button class:nav-selected={settings} aria-current={settings ? 'page' : undefined} title="Настройки" on:click={showSettings}><Icon name="settings" /><span>Настройки</span></button>
+    <button class={{ 'nav-selected': !settings }} aria-current={!settings ? 'page' : undefined} title="Заметки" onclick={showNotes}><Icon name="short_text" /><span>Заметки</span></button>
+    <button class={{ 'nav-selected': settings }} aria-current={settings ? 'page' : undefined} title="Настройки" onclick={showSettings}><Icon name="settings" /><span>Настройки</span></button>
   </nav>
-  <aside class="sidebar" class:sidebar-collapsed={!sidebarOpen} class:mobile-hidden={!!active || recording || settings} inert={recording}>
+  <aside class={['sidebar', { 'sidebar-collapsed': !sidebarOpen, 'mobile-hidden': !!active || recording || settings }]} inert={recording}>
     <NoteList
       notes={notes}
       activeId={active?.id ?? null}
@@ -475,7 +479,7 @@
       onOpen={(note) => { editorScreen?.flushPending(); active = active?.id === note.id ? active : note; settings = false; creating = false; }}
       onDictate={() => { creating = false; void startRecording(); }}
       onWrite={() => { creating = false; void create(); }}
-      onCapture={() => { creating = false; captureInput.click(); }}
+      onCapture={() => { creating = false; captureInput?.click(); }}
       onImportImage={() => { creating = false; openImport('image'); }}
       onImportAudio={() => { creating = false; openImport('audio'); }}
       onTogglePin={togglePin}
@@ -485,7 +489,7 @@
       onSettings={showSettings}
     />
   </aside>
-  <main class="workspace" class:mobile-hidden={!active && !recording && !settings}>
+  <main class={['workspace', { 'mobile-hidden': !active && !recording && !settings }]}>
     {#if settings}
       {#if settingsView === 'models'}
         <ModelsScreen onBack={() => (settingsView = 'main')} onBusyChange={(delta) => (modelOperations += delta)} />
@@ -545,31 +549,31 @@
       <h2 id="welcome-title">Модели для Speech Notes</h2>
       <p id="welcome-description">Для распознавания речи и текста на изображениях, а также AI-действий нужны локальные модели. Выберите нужные и скачайте их сейчас или вернитесь к этому позже в настройках.</p>
       <div class="dialog-actions">
-        <button on:click={() => finishWelcome(false)}>Позже</button>
-        <button on:click={() => finishWelcome(true)}>Выбрать модели</button>
+        <button onclick={() => finishWelcome(false)}>Позже</button>
+        <button onclick={() => finishWelcome(true)}>Выбрать модели</button>
       </div>
     </div>
   </div>
 {/if}
 
 {#if dialog}
-  <div class="dialog-scrim" role="presentation" on:click|self={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>
+  <div class="dialog-scrim" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); } }}>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-label={dialog.title}>
       <h2>{dialog.title}</h2>
       <p>{dialog.text}</p>
       <div class="dialog-actions">
-        <button on:click={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>Отмена</button>
-        <button class:danger={dialog?.danger} on:click={() => { const run = dialog?.run; if (run) { dialog = null; run(); } }}>{dialog?.confirm}</button>
+        <button onclick={() => { const dismiss = dialog?.onDismiss; dialog = null; dismiss?.(); }}>Отмена</button>
+        <button class={{ danger: dialog?.danger }} onclick={() => { const run = dialog?.run; if (run) { dialog = null; run(); } }}>{dialog?.confirm}</button>
       </div>
     </div>
   </div>
 {/if}
 
 {#if error || recoveryUrl}
-  <div class="snackbar" class:snackbar-editor={!!active && !recording && !settings} role="alert">
+  <div class={['snackbar', { 'snackbar-editor': !!active && !recording && !settings }]} role="alert">
     <span>{error || 'Аудиозапись не сохранена'}</span>
     {#if recoveryUrl}<a href={recoveryUrl} download="SpeechNotes-recording.webm">Скачать</a>
-    {:else}<button on:click={() => (error = '')}>Закрыть</button>{/if}
+    {:else}<button onclick={() => (error = '')}>Закрыть</button>{/if}
   </div>
 {/if}
 
@@ -577,7 +581,7 @@
   bind:this={importInput}
   type="file"
   hidden
-  on:change={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
+  onchange={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
 />
 
 <!-- Камера на мобильных: системныйcapture-режим открывает приложение камеры. -->
@@ -587,5 +591,5 @@
   accept="image/*"
   capture="environment"
   hidden
-  on:change={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
+  onchange={(e) => { const file = e.currentTarget.files?.[0]; if (file) void importFile(file); e.currentTarget.value = ''; }}
 />

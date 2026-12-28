@@ -2,29 +2,51 @@
   import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import DiarizationToggle from '../diarization/DiarizationToggle.svelte';
-  export let diarization = false;
-  export let diarizationStatus = '';
-  export let onDiarization: (value: boolean) => void = () => {};
-  export let onSkipDiarization: () => void = () => {};
   import AudioWaveform from '../components/AudioWaveform.svelte';
   import { languageName } from '../speech/dictation';
   import type { WaveformMeter } from '../speech/waveform';
 
-  export let seconds = 0;
-  export let paused = false;
-  export let finishing = false;
-  export let cancelling = false;
-  export let language: string | null = null;
-  export let committedText = '';
-  export let partialText = '';
-  export let error = '';
-  export let meter: WaveformMeter;
-  export let onCancel: () => void = () => {};
-  export let onPause: () => void = () => {};
-  export let onSave: () => void = () => {};
-  export let onCopy: () => void = () => {};
+  interface Props {
+    diarization?: boolean;
+    diarizationStatus?: string;
+    onDiarization?: (value: boolean) => void;
+    onSkipDiarization?: () => void;
+    seconds?: number;
+    paused?: boolean;
+    finishing?: boolean;
+    cancelling?: boolean;
+    language?: string | null;
+    committedText?: string;
+    partialText?: string;
+    error?: string;
+    meter: WaveformMeter;
+    onCancel?: () => void;
+    onPause?: () => void;
+    onSave?: () => void;
+    onCopy?: () => void;
+  }
 
-  let transcriptBody: HTMLDivElement;
+  let {
+    diarization = false,
+    diarizationStatus = '',
+    onDiarization = () => {},
+    onSkipDiarization = () => {},
+    seconds = 0,
+    paused = false,
+    finishing = false,
+    cancelling = false,
+    language = null,
+    committedText = '',
+    partialText = '',
+    error = '',
+    meter,
+    onCancel = () => {},
+    onPause = () => {},
+    onSave = () => {},
+    onCopy = () => {}
+  }: Props = $props();
+
+  let transcriptBody = $state<HTMLDivElement>();
 
   const clock = (total: number) => {
     const h = Math.floor(total / 3600);
@@ -46,23 +68,26 @@
     const nearBottom = transcriptBody.scrollHeight - transcriptBody.scrollTop - transcriptBody.clientHeight < 48;
     transcriptBody.dataset.holdScroll = nearBottom ? '' : 'hold';
   }
-  $: statusLabel = cancelling ? 'Отмена…' : finishing ? (diarizationStatus || 'Сохранение…') : paused ? 'Пауза' : 'Идёт запись';
-  $: langLine = language || committedText ? languageName(language) : paused ? languageName(null) : 'Ожидание речи';
-  $: clockLabel = clock(seconds);
+  let statusLabel = $derived(cancelling ? 'Отмена…' : finishing ? (diarizationStatus || 'Сохранение…') : paused ? 'Пауза' : 'Идёт запись');
+  let langLine = $derived(language || committedText ? languageName(language) : paused ? languageName(null) : 'Ожидание речи');
+  let clockLabel = $derived(clock(seconds));
   // Пропуск доступен только пока идёт диаризация после остановки (заметка уже сохранена).
-  $: diarizationRunning = finishing && diarizationStatus.startsWith('Разделение спикеров');
-  $: committedText, partialText, autoScroll();
+  let diarizationRunning = $derived(finishing && diarizationStatus.startsWith('Разделение спикеров'));
+  $effect(() => {
+    committedText; partialText;
+    void autoScroll();
+  });
 </script>
 
 <header class="editor-top">
-  <button class="icon" aria-label="Отменить запись" disabled={finishing || cancelling} on:click={onCancel}><Icon name="arrow_back" /></button>
+  <button class="icon" aria-label="Отменить запись" disabled={finishing || cancelling} onclick={onCancel}><Icon name="arrow_back" /></button>
   <span class="screen-title">Диктовка</span>
 </header>
 <div class="dictation">
   <div class="dictation-monitor">
-  <div class="status-pill" class:paused class:finishing>
+  <div class={["status-pill", { paused, finishing }]}>
     <span class="dot"></span>{statusLabel}
-    {#if diarizationRunning}<button class="diarization-skip" on:click={onSkipDiarization}>Пропустить</button>{/if}
+    {#if diarizationRunning}<button class="diarization-skip" onclick={onSkipDiarization}>Пропустить</button>{/if}
   </div>
   <div class="clock">{clockLabel}</div>
   <div class="language-line">
@@ -78,9 +103,9 @@
     <div class="transcript-header">
       <span>Транскрипция</span>
       <DiarizationToggle enabled={diarization} disabled={finishing || cancelling} onToggle={onDiarization} />
-      <button class="icon" aria-label="Скопировать текст" disabled={!committedText && !partialText} on:click={copyTranscript}><Icon name="content_copy" /></button>
+      <button class="icon" aria-label="Скопировать текст" disabled={!committedText && !partialText} onclick={copyTranscript}><Icon name="content_copy" /></button>
     </div>
-    <div class="transcript-body" bind:this={transcriptBody} on:scroll={holdScroll}>
+    <div class="transcript-body" bind:this={transcriptBody} onscroll={holdScroll}>
       {#if cancelling}
         <p class="transcript-empty">Запись отменяется…</p>
       {:else if paused}
@@ -98,8 +123,8 @@
     <p class="dictation-error"><Icon name="error_outline" />{error}</p>
   {/if}
   <div class="record-controls">
-    <button class="round-control" disabled={finishing || cancelling} on:click={onCancel}><Icon name="close" /><span>Отмена</span></button>
-    <button class="record-button" disabled={finishing || cancelling} on:click={onSave}><Icon name="stop" /><span>{finishing ? 'Сохранение…' : 'Сохранить'}</span></button>
-    <button class="round-control" disabled={finishing || cancelling} on:click={onPause}><Icon name={paused ? 'play_arrow' : 'pause'} /><span>{paused ? 'Продолжить' : 'Пауза'}</span></button>
+    <button class="round-control" disabled={finishing || cancelling} onclick={onCancel}><Icon name="close" /><span>Отмена</span></button>
+    <button class="record-button" disabled={finishing || cancelling} onclick={onSave}><Icon name="stop" /><span>{finishing ? 'Сохранение…' : 'Сохранить'}</span></button>
+    <button class="round-control" disabled={finishing || cancelling} onclick={onPause}><Icon name={paused ? 'play_arrow' : 'pause'} /><span>{paused ? 'Продолжить' : 'Пауза'}</span></button>
   </div>
 </div>

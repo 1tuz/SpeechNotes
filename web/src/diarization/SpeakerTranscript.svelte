@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { SpeakerWord } from './core';
   import { transcriptWords } from '../transcription';
-  export let words: SpeakerWord[] = [];
+  interface Props {
+    words?: SpeakerWord[];
+  }
+
+  let { words = [] }: Props = $props();
   function blocks(input: SpeakerWord[]) {
     const groups: {speakerId:number|null; words:SpeakerWord[]}[] = [];
     for (const word of input) {
@@ -11,7 +15,7 @@
     }
     return groups;
   }
-  $: groups = blocks(words);
+  let groups = $derived(blocks(words));
 </script>
 <div class="speaker-transcript">
   {#each groups as group}

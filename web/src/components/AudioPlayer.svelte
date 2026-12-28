@@ -2,18 +2,22 @@
   import { onDestroy, onMount } from 'svelte';
   import Icon from '../Icon.svelte';
 
-  export let src: string;
-  export let name = 'Аудиозапись';
-  export let onError: (message: string) => void = () => {};
+  interface Props {
+    src: string;
+    name?: string;
+    onError?: (message: string) => void;
+  }
 
-  let audio: HTMLAudioElement;
-  let canvas: HTMLCanvasElement;
-  let playing = false;
-  let ready = false;
-  let duration = 0;
-  let position = 0;
+  let { src, name = 'Аудиозапись', onError = () => {} }: Props = $props();
+
+  let audio: HTMLAudioElement = $state(null!);
+  let canvas: HTMLCanvasElement = $state(null!);
+  let playing = $state(false);
+  let ready = $state(false);
+  let duration = $state(0);
+  let position = $state(0);
   let peaks: number[] = [];
-  let seeking = false;
+  let seeking = $state(false);
   let resizeObserver: ResizeObserver | undefined;
 
   const clock = (total: number) => {
@@ -23,10 +27,8 @@
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  onMount(() => { void loadWave(); resizeObserver = new ResizeObserver(() => drawWave()); resizeObserver.observe(canvas); });
+  onMount(() => { resizeObserver = new ResizeObserver(() => drawWave()); resizeObserver.observe(canvas); });
   onDestroy(() => { resizeObserver?.disconnect(); });
-  $: src, void loadWave();
-  $: position, duration, drawWave();
 
   async function loadWave() {
     ready = false;
@@ -66,7 +68,7 @@
     const max = Math.max(...result, 0.01);
     return result.map((value) => Math.max(value / max, 0.04));
   }
-  function drawWave() {
+  function drawWave(currentPosition = position, currentDuration = duration) {
     if (!canvas || !peaks.length) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = canvas.clientWidth;
@@ -78,7 +80,7 @@
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const progress = duration > 0 ? position / duration : 0;
+    const progress = currentDuration > 0 ? currentPosition / currentDuration : 0;
     const barWidth = 3;
     const pitch = width / peaks.length;
     const cy = height / 2;
@@ -105,15 +107,17 @@
     if (playing) audio.pause();
     else void audio.play().catch(() => onError('Не удалось воспроизвести аудио.'));
   }
+  $effect(() => { void loadWave(); });
+  $effect(() => { drawWave(position, duration); });
 </script>
 
 <div class="player">
   <div class="wave-holder" role="slider" aria-label="Перемотка записи" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)} tabindex="0"
-       on:pointerdown={(e) => { seeking = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); seek(e); }}
-       on:pointermove={(e) => { if (seeking) seek(e); }}
-       on:pointerup={() => (seeking = false)}
-       on:pointerleave={() => (seeking = false)}
-       on:keydown={(e) => {
+       onpointerdown={(e) => { seeking = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); seek(e); }}
+       onpointermove={(e) => { if (seeking) seek(e); }}
+       onpointerup={() => (seeking = false)}
+       onpointerleave={() => (seeking = false)}
+       onkeydown={(e) => {
          if (!audio || !duration) return;
          if (e.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
          if (e.key === 'ArrowRight') audio.currentTime = Math.min(duration, audio.currentTime + 5);
@@ -122,16 +126,16 @@
     <canvas bind:this={canvas}></canvas>
   </div>
   <div class="player-controls">
-    <button class="icon play" aria-label={playing ? 'Пауза' : 'Воспроизвести'} disabled={!ready || !duration} on:click={toggle}><Icon name={playing ? 'pause' : 'play_arrow'} /></button>
+    <button class="icon play" aria-label={playing ? 'Пауза' : 'Воспроизвести'} disabled={!ready || !duration} onclick={toggle}><Icon name={playing ? 'pause' : 'play_arrow'} /></button>
     <span class="player-time">{clock(position)} / {clock(duration)}</span>
     <span class="player-flex"></span>
     <a class="icon" aria-label="Скачать аудио" title="Скачать аудио" href={src} download={name}><Icon name="download" /></a>
   </div>
   <audio bind:this={audio} src={src} preload="metadata"
-         on:play={() => (playing = true)}
-         on:pause={() => (playing = false)}
-         on:ended={() => (playing = false)}
-         on:loadedmetadata={() => { if (Number.isFinite(audio.duration)) duration = audio.duration; }}
-         on:timeupdate={() => { if (!seeking) position = audio.currentTime; }}
-         on:error={() => onError('Не удалось открыть аудио.')}></audio>
+         onplay={() => (playing = true)}
+         onpause={() => (playing = false)}
+         onended={() => (playing = false)}
+         onloadedmetadata={() => { if (Number.isFinite(audio.duration)) duration = audio.duration; }}
+         ontimeupdate={() => { if (!seeking) position = audio.currentTime; }}
+         onerror={() => onError('Не удалось открыть аудио.')}></audio>
 </div>

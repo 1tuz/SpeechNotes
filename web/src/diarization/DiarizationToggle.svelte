@@ -1,9 +1,13 @@
 <script lang="ts">
-  export let enabled = false;
-  export let disabled = false;
-  export let onToggle: (value: boolean) => void = () => {};
+  interface Props {
+    enabled?: boolean;
+    disabled?: boolean;
+    onToggle?: (value: boolean) => void;
+  }
+
+  let { enabled = false, disabled = false, onToggle = () => {} }: Props = $props();
 </script>
-<button type="button" class="diarization-toggle" class:enabled {disabled} aria-label="Разделение спикеров" aria-pressed={enabled} title={enabled ? 'Разделение спикеров включено' : 'Разделение спикеров выключено. При первом запуске загрузятся модели (около 24 МБ)'} on:click={() => onToggle(!enabled)}>
+<button type="button" class={["diarization-toggle", { enabled }]} {disabled} aria-label="Разделение спикеров" aria-pressed={enabled} title={enabled ? 'Разделение спикеров включено' : 'Разделение спикеров выключено. При первом запуске загрузятся модели (около 24 МБ)'} onclick={() => onToggle(!enabled)}>
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3ZM8 11c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
   <span>Спикеры</span>
 </button>

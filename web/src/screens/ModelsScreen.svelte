@@ -6,17 +6,21 @@
 
   type IconName = keyof typeof icons;
 
-  export let onBack: () => void = () => {};
-  export let onBusyChange: (delta: number) => void = () => {};
+  interface Props {
+    onBack?: () => void;
+    onBusyChange?: (delta: number) => void;
+  }
 
-  let cards: ModelCard[] = [];
+  let { onBack = () => {}, onBusyChange = () => {} }: Props = $props();
+
+  let cards: ModelCard[] = $state([]);
   // Состояние по каждой карточке отдельно: разные модели могут качаться параллельно.
-  let downloading: Set<ModelCard['id']> = new Set();
-  let deleting: Set<ModelCard['id']> = new Set();
-  let statuses: Partial<Record<ModelCard['id'], { label: string; percent: number | null }>> = {};
-  let failed: ModelCard['id'] | null = null;
-  let confirmDelete: ModelCard | null = null;
-  let error = '';
+  let downloading: Set<ModelCard['id']> = $state(new Set());
+  let deleting: Set<ModelCard['id']> = $state(new Set());
+  let statuses: Partial<Record<ModelCard['id'], { label: string; percent: number | null }>> = $state({});
+  let failed: ModelCard['id'] | null = $state(null);
+  let confirmDelete: ModelCard | null = $state(null);
+  let error = $state('');
 
   async function refresh() {
     try { cards = await modelCards(); }
@@ -71,8 +75,8 @@
   function busy(id: ModelCard['id']): boolean {
     return downloading.has(id) || deleting.has(id);
   }
-  $: installedCount = cards.filter((card) => card.installed).length;
-  $: totalBytes = cards.reduce((sum, card) => sum + (card.installed && card.bytes ? card.bytes : 0), 0);
+  let installedCount = $derived(cards.filter((card) => card.installed).length);
+  let totalBytes = $derived(cards.reduce((sum, card) => sum + (card.installed && card.bytes ? card.bytes : 0), 0));
   // Размер загрузки и размер установленной модели — не взаимозаменяемы: хранится
   // распакованное. Приближение помечается «≈», при отсутствии метаданных — ничего.
   const downloadLabel = (card: ModelCard): string =>
@@ -80,7 +84,7 @@
 </script>
 
 <header class="editor-top">
-  <button class="icon" aria-label="Назад" on:click={onBack}><Icon name="arrow_back" /></button>
+  <button class="icon" aria-label="Назад" onclick={onBack}><Icon name="arrow_back" /></button>
   <span class="settings-title">Локальные модели</span>
 </header>
 <section class="settings-content" aria-label="Локальные модели">
@@ -108,11 +112,11 @@
           <span class="model-category">{card.category}</span>
         </div>
         {#if failed === card.id}
-          <button class="ai-apply model-download" disabled={deleting.has(card.id)} on:click={() => download(card)}>Повторить</button>
+          <button class="ai-apply model-download" disabled={deleting.has(card.id)} onclick={() => download(card)}>Повторить</button>
         {:else if card.installed && !downloading.has(card.id)}
-          <button class="icon model-delete" disabled={deleting.has(card.id)} aria-label="Удалить {card.title}" title="Удалить модель" on:click={() => (confirmDelete = card)}><Icon name="delete" /></button>
+          <button class="icon model-delete" disabled={deleting.has(card.id)} aria-label="Удалить {card.title}" title="Удалить модель" onclick={() => (confirmDelete = card)}><Icon name="delete" /></button>
         {:else if !downloading.has(card.id)}
-          <button class="ai-apply model-download" disabled={deleting.has(card.id)} on:click={() => download(card)}>Скачать</button>
+          <button class="ai-apply model-download" disabled={deleting.has(card.id)} onclick={() => download(card)}>Скачать</button>
         {/if}
       </div>
       <div class="model-status">
@@ -147,8 +151,8 @@
       <h2>Удалить «{confirmDelete.title}»?</h2>
       <p>{confirmDelete.warning}</p>
       <div class="dialog-actions">
-        <button on:click={() => (confirmDelete = null)}>Отмена</button>
-        <button class="danger" on:click={() => remove(confirmDelete as ModelCard)}>Удалить</button>
+        <button onclick={() => (confirmDelete = null)}>Отмена</button>
+        <button class="danger" onclick={() => remove(confirmDelete as ModelCard)}>Удалить</button>
       </div>
     </div>
   </div>

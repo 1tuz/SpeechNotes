@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { Editor, editorViewCtx, rootCtx, defaultValueCtx } from '@milkdown/kit/core';
   import { commonmark } from '@milkdown/kit/preset/commonmark';
   import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm';
@@ -8,14 +8,23 @@
   import { getMarkdown, replaceAll } from '@milkdown/kit/utils';
   import type { EditorAction } from './commands';
 
-  export let value = '';
-  export let editable = true;
-  export let onChange: (markdown: string) => void = () => {};
-  export let onSelection: (hasTextSelection: boolean) => void = () => {};
+  interface Props {
+    value?: string;
+    editable?: boolean;
+    onChange?: (markdown: string) => void;
+    onSelection?: (hasTextSelection: boolean) => void;
+  }
 
-  let container: HTMLDivElement;
-  let editor: Editor | undefined;
-  let lastMarkdown = value;
+  let {
+    value = '',
+    editable = true,
+    onChange = () => {},
+    onSelection = () => {}
+  }: Props = $props();
+
+  let container = $state<HTMLDivElement>(undefined!);
+  let editor: Editor | undefined = $state.raw();
+  let lastMarkdown = untrack(() => value);
   let hasSelection = false;
 
   onMount(() => {
@@ -57,7 +66,9 @@
   function setEditable(next: boolean) {
     editor?.action((ctx) => { ctx.get(editorViewCtx).setProps({ editable: () => next }); });
   }
-  $: if (editor) setEditable(editable);
+  $effect(() => {
+    if (editor) setEditable(editable);
+  });
 
   export function run(action: EditorAction) {
     action.command.run?.(action.argument);
