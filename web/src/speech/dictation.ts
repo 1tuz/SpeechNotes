@@ -2,10 +2,13 @@ import { db } from '../db';
 import { modelFile, models, detectLanguage, transcriptWords, selectLanguage, loadAsrEngine, releaseIdleFileRuntime, type Word } from '../transcription';
 import workletUrl from './pcm-worklet.js?url';
 
-// Потоковая диктовка: микрофон → AudioWorklet (моно 16 кГц, окна 20 мс) → tinyasr-воркер
+// Потоковая диктовка: аудио → AudioWorklet (моно 16 кГц, окна 20 мс) → tinyasr-воркер
 // на лету; параллельно MediaRecorder пишет webm, чанки сразу дописываются в OPFS,
 // чтобы незавершённую запись можно было восстановить после закрытия вкладки.
+export type AudioSource = 'microphone' | 'system' | 'both';
+
 export type DictationCallbacks = {
+  captureEnded: () => void;
   level: (rms: number) => void;
   speech: (seconds: number) => void;
   commit: (words: Word[]) => void;
@@ -46,6 +49,7 @@ function partialWords(open: unknown, tail: unknown): string {
 
 export class DictationController {
   private stream: MediaStream | undefined;
+  private inputs: MediaStream[] = [];
   private context: AudioContext | undefined;
   private recorder: MediaRecorder | undefined;
   private asr: Worker | undefined;
@@ -68,7 +72,7 @@ export class DictationController {
 
   get isRecording() { return Boolean(this.stream); }
 
-  async start(cb: DictationCallbacks): Promise<void> {
+  async start(cb: DictationCallbacks, source: AudioSource = 'microphone'): Promise<void> {
     if (this.stream) throw new Error('Запись уже идёт.');
     this.cb = cb;
     this.stopped = false;
@@ -83,29 +87,54 @@ export class DictationController {
     this.detecting = false;
     this.detected = null;
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('нет доступа к MediaRecorder');
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
-    } catch {
-      throw new Error('Нет доступа к микрофону');
+      if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices) throw new Error('Браузер не поддерживает запись звука.');
+      let display: MediaStream | undefined;
+      if (source !== 'microphone') {
+        if (!navigator.mediaDevices.getDisplayMedia) throw new Error('Браузер не поддерживает захват звука вкладки или системы.');
+        try {
+          display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include' } as DisplayMediaStreamOptions);
+        } catch { throw new Error('Доступ к экрану отменён или запрещён.'); }
+        this.inputs.push(display);
+        if (!display.getAudioTracks().length) throw new Error('Звук не передан. Выберите вкладку или экран и включите передачу звука в диалоге браузера.');
+      }
+      if (source !== 'system') {
+        if (!navigator.mediaDevices.getUserMedia) throw new Error('Нет доступа к микрофону');
+        try { this.inputs.push(await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } })); }
+        catch { throw new Error('Нет доступа к микрофону'); }
+      }
+      if (display && [...display.getVideoTracks(), ...display.getAudioTracks()].some(track => track.readyState === 'ended')) {
+        throw new Error('Передача звука завершена до начала записи.');
+      }
+      this.draftId = crypto.randomUUID();
+      await db.drafts.put({ id: this.draftId, startedAt: Date.now() });
+      await this.openDraftFile();
+      this.context = new AudioContext({ sampleRate: 16000 });
+      try { await this.context.audioWorklet.addModule(workletUrl); }
+      catch { throw new Error('Браузер не поддерживает потоковую обработку звука (AudioWorklet).'); }
+      const mix = this.context.createMediaStreamDestination();
+      for (const input of this.inputs) {
+        const gain = this.context.createGain();
+        gain.gain.value = this.inputs.length > 1 ? 0.5 : 1;
+        this.context.createMediaStreamSource(new MediaStream(input.getAudioTracks())).connect(gain);
+        gain.connect(mix);
+      }
+      this.stream = mix.stream;
+      const node = new AudioWorkletNode(this.context, 'pcm-collector');
+      node.port.onmessage = ({ data }) => this.onPcm(data.rms, data.slice);
+      this.context.createMediaStreamSource(this.stream).connect(node);
+      const mime = pickRecorderMime();
+      this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
+      this.recorder.ondataavailable = (event) => { if (event.data.size) void this.appendChunk(event.data); };
+      this.recorder.start(1000);
+      if (display) {
+        const ended = () => { if (!this.stopped) { this.stopped = true; cb.captureEnded(); } };
+        for (const track of [...display.getVideoTracks(), ...display.getAudioTracks()]) track.addEventListener('ended', ended, { once: true });
+        if ([...display.getVideoTracks(), ...display.getAudioTracks()].some(track => track.readyState === 'ended')) ended();
+      }
+    } catch (reason) {
+      await this.cancel();
+      throw reason;
     }
-    this.draftId = crypto.randomUUID();
-    await db.drafts.put({ id: this.draftId, startedAt: Date.now() });
-    await this.openDraftFile();
-    // Поток PCM 16 кГц: AudioContext с фиксированной частотой сам ресемплирует вход.
-    this.context = new AudioContext({ sampleRate: 16000 });
-    try {
-      await this.context.audioWorklet.addModule(workletUrl);
-    } catch {
-      await this.cleanupMedia();
-      throw new Error('Браузер не поддерживает потоковую обработку звука (AudioWorklet).');
-    }
-    const node = new AudioWorkletNode(this.context, 'pcm-collector');
-    node.port.onmessage = ({ data }) => this.onPcm(data.rms, data.slice);
-    this.context.createMediaStreamSource(this.stream).connect(node);
-    const mime = pickRecorderMime();
-    this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
-    this.recorder.ondataavailable = (event) => { if (event.data.size) void this.appendChunk(event.data); };
-    this.recorder.start(1000);
     void this.prepareAsr();
   }
 
@@ -151,6 +180,7 @@ export class DictationController {
         modelFile(models[1], () => {}),
         modelFile(models[2], () => {}),
       ]);
+      if (this.stopped) return;
       this.asrBuffer = asr;
       this.lidReady(lid);
       const worker = new Worker(new URL('./tinyasr.worker.js', import.meta.url), { type: 'module' });
@@ -176,7 +206,7 @@ export class DictationController {
         [engine.wasm, vad].concat(engine.mt ? [engine.mt] : []),
       );
     } catch {
-      this.cb?.error('Не удалось загрузить модели распознавания. Проверьте подключение и повторите.');
+      if (!this.stopped) this.cb?.error('Не удалось загрузить модели распознавания. Проверьте подключение и повторите.');
     }
   }
 
@@ -280,6 +310,8 @@ export class DictationController {
   }
 
   private async cleanupMedia() {
+    this.inputs.forEach((input) => input.getTracks().forEach((track) => track.stop()));
+    this.inputs = [];
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = undefined;
     if (this.context) { try { await this.context.close(); } catch { /* already closed */ } this.context = undefined; }
@@ -301,8 +333,10 @@ export class DictationController {
     this.asr = undefined;
     await this.cleanupMedia();
     if (this.writer) { try { await this.writer.close(); } catch { /* noop */ } this.writer = undefined; }
-    await this.removeDraftFile();
-    await db.drafts.delete(this.draftId).catch(() => {});
+    if (this.draftId) {
+      await this.removeDraftFile();
+      await db.drafts.delete(this.draftId).catch(() => {});
+    }
   }
 
   async stop(): Promise<{ blob: Blob; seconds: number; transcript: string; words: Word[] }> {
@@ -313,6 +347,7 @@ export class DictationController {
       recorder.onstop = () => resolve();
       try { recorder.stop(); } catch { resolve(); }
     });
+    await this.cleanupMedia();
     if (!this.sessionStarted && this.asr && this.asrReady && this.modelsLoaded) {
       // Короткая запись: детект мог не успеть — стартуем авто и отдаём весь буфер.
       this.sessionStarted = true;
@@ -322,12 +357,13 @@ export class DictationController {
     await new Promise<void>((resolve) => {
       const worker = this.asr;
       if (!worker) { resolve(); return; }
+      const timer = setTimeout(resolve, 120000);
+      worker.onerror = () => { clearTimeout(timer); resolve(); };
       worker.onmessage = ({ data }) => {
         if (data.type === 'events') { for (const e of data.ev) if (e.type === 'commit') this.onCommit(e.words); return; }
-        if (data.type === 'stopped' || data.type === 'error') resolve();
+        if (data.type === 'stopped' || data.type === 'error') { clearTimeout(timer); resolve(); }
       };
       worker.postMessage({ type: 'stop' });
-      setTimeout(resolve, 3000);
     });
     this.asr?.terminate();
     this.asr = undefined;
@@ -336,10 +372,9 @@ export class DictationController {
     // Тип берём из рекордера: Chrome выводит File.type из расширения (.webm → video/webm).
     const raw = await this.draftBlob();
     const bytes = await raw.arrayBuffer();
-    const blob = new Blob([bytes], { type: this.recorder?.mimeType || raw.type || 'audio/webm' });
+    const blob = new Blob([bytes], { type: recorder?.mimeType || raw.type || 'audio/webm' });
     await this.removeDraftFile();
     await db.drafts.delete(this.draftId).catch(() => {});
-    await this.cleanupMedia();
     return { blob, seconds: this.speechSamples / 16000, transcript: this.transcript(), words: this.words.slice() };
   }
 

@@ -15,6 +15,7 @@
     paused?: boolean;
     finishing?: boolean;
     cancelling?: boolean;
+    starting?: boolean;
     language?: string | null;
     committedText?: string;
     partialText?: string;
@@ -35,6 +36,7 @@
     paused = false,
     finishing = false,
     cancelling = false,
+    starting = false,
     language = null,
     committedText = '',
     partialText = '',
@@ -68,7 +70,7 @@
     const nearBottom = transcriptBody.scrollHeight - transcriptBody.scrollTop - transcriptBody.clientHeight < 48;
     transcriptBody.dataset.holdScroll = nearBottom ? '' : 'hold';
   }
-  let statusLabel = $derived(cancelling ? 'Отмена…' : finishing ? (diarizationStatus || 'Сохранение…') : paused ? 'Пауза' : 'Идёт запись');
+  let statusLabel = $derived(starting ? 'Подключение источника…' : cancelling ? 'Отмена…' : finishing ? (diarizationStatus || 'Сохранение…') : paused ? 'Пауза' : 'Идёт запись');
   let langLine = $derived(language || committedText ? languageName(language) : paused ? languageName(null) : 'Ожидание речи');
   let clockLabel = $derived(clock(seconds));
   // Пропуск доступен только пока идёт диаризация после остановки (заметка уже сохранена).
@@ -80,7 +82,7 @@
 </script>
 
 <header class="editor-top">
-  <button class="icon" aria-label="Отменить запись" disabled={finishing || cancelling} onclick={onCancel}><Icon name="arrow_back" /></button>
+  <button class="icon" aria-label="Отменить запись" disabled={finishing || cancelling || starting} onclick={onCancel}><Icon name="arrow_back" /></button>
   <span class="screen-title">Диктовка</span>
 </header>
 <div class="dictation">
@@ -102,7 +104,7 @@
   <section class="transcript-window" aria-label="Транскрипция">
     <div class="transcript-header">
       <span>Транскрипция</span>
-      <DiarizationToggle enabled={diarization} disabled={finishing || cancelling} onToggle={onDiarization} />
+      <DiarizationToggle enabled={diarization} disabled={finishing || cancelling || starting} onToggle={onDiarization} />
       <button class="icon" aria-label="Скопировать текст" disabled={!committedText && !partialText} onclick={copyTranscript}><Icon name="content_copy" /></button>
     </div>
     <div class="transcript-body" bind:this={transcriptBody} onscroll={holdScroll}>
@@ -123,8 +125,8 @@
     <p class="dictation-error"><Icon name="error_outline" />{error}</p>
   {/if}
   <div class="record-controls">
-    <button class="round-control" disabled={finishing || cancelling} onclick={onCancel}><Icon name="close" /><span>Отмена</span></button>
-    <button class="record-button" disabled={finishing || cancelling} onclick={onSave}><Icon name="stop" /><span>{finishing ? 'Сохранение…' : 'Сохранить'}</span></button>
-    <button class="round-control" disabled={finishing || cancelling} onclick={onPause}><Icon name={paused ? 'play_arrow' : 'pause'} /><span>{paused ? 'Продолжить' : 'Пауза'}</span></button>
+    <button class="round-control" disabled={finishing || cancelling || starting} onclick={onCancel}><Icon name="close" /><span>Отмена</span></button>
+    <button class="record-button" disabled={finishing || cancelling || starting} onclick={onSave}><Icon name="stop" /><span>{finishing ? 'Сохранение…' : 'Сохранить'}</span></button>
+    <button class="round-control" disabled={finishing || cancelling || starting} onclick={onPause}><Icon name={paused ? 'play_arrow' : 'pause'} /><span>{paused ? 'Продолжить' : 'Пауза'}</span></button>
   </div>
 </div>

@@ -40,11 +40,17 @@ Dictation, editing, import and model management:
 
 The Kotlin and Jetpack Compose interface connects local note storage to speech recognition, OCR and AI models. Native components are accessed through JNI; see the [AI documentation](docs/AI_FEATURES.md) for details.
 
-An internet connection is needed to download models. Recognition and processing run locally afterwards. The microphone is used for dictation, notifications for recording controls and reminders, and files are selected using Android's system interfaces.
+## Audio and speaker labels
+
+Choose the microphone or device playback (Android 10+) before recording. Approve the screen capture prompt for playback. SpeechNotes only records audio. [Android capture rules](https://developer.android.com/media/platform/av-capture) limit capture to eligible media and games whose apps permit it. Calls and protected streams may be silent.
+
+Download the optional speaker models from the source dialog and enable speaker labels before or during a recording. The web app can also mix the microphone with shared audio. Enable audio sharing when selecting a tab or screen in a supported browser.
 
 ## Models
 
-Models are not bundled in the APK. They are downloaded as needed and verified with SHA-256. Dictation and transcription only require the 45 MB speech download. Translation is a separate 300 MB download with no GitHub sign-in.
+Dictation and transcription require a 45 MB speech download. The GitHub APK downloads [optional native engines](https://github.com/1tuz/SpeechNotes/releases/tag/engines-arm64-v1) with their models. The first Wren download is about 301 MB including its runtime. Speaker separation needs about 31 MB. Qwen and EmbeddingGemma share LiteRT. Both HY-MT models share llama.cpp. Removing the last model removes its engine.
+
+After upgrading, tap Download on an existing model to fetch just its missing engine. Verified weights are reused. The app keeps the libraries in private storage and checks SHA-256 against values pinned in the APK before loading them. Inference works offline. To include all engines in a local APK, build with `-PbundleEngines=true`.
 
 | Model | Purpose | Size | License |
 | --- | --- | ---: | --- |

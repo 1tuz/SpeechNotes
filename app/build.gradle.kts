@@ -1,4 +1,12 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
     id("com.android.application")
@@ -6,6 +14,31 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+abstract class OnnxLoadVisitorFactory : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) = classData.className == "ai.onnxruntime.OnnxRuntime"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): MethodVisitor =
+                object : MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
+                        if (opcode == Opcodes.INVOKESTATIC && owner == "java/lang/System" && name == "loadLibrary" && descriptor == "(Ljava/lang/String;)V") {
+                            super.visitMethodInsn(opcode, "com/example/speechnotes/speech/native/NativeEngine", "loadOnnx", descriptor, false)
+                        } else {
+                            super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                        }
+                    }
+                }
+        }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.instrumentation.transformClassesWith(OnnxLoadVisitorFactory::class.java, InstrumentationScope.ALL) {}
+    }
+}
+
+val bundleEngines = providers.gradleProperty("bundleEngines").map(String::toBoolean).getOrElse(false)
 val enableTinyAsr = providers.gradleProperty("enableTinyAsr")
     .map(String::toBoolean)
     .getOrElse(true)
@@ -45,8 +78,8 @@ android {
         applicationId = "com.example.speechnotes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.2"
     }
     if (enableTinyAsr) {
         val dir = rootProject.file("native/wren/.cache")
@@ -62,6 +95,12 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     // Store compressed native libraries in the APK. Android extracts them at install time.
     packaging.jniLibs.useLegacyPackaging = true
+    if (!bundleEngines) {
+        packaging.jniLibs.excludes += listOf(
+            "wren", "mtllama", "ocr_jni", "LiteRt", "LiteRtClGlAccelerator", "litert_jni",
+            "litertlm_jni", "onnxruntime", "onnxruntime4j_jni", "speaker_cluster_jni",
+        ).map { "**/lib$it.so" }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -70,6 +109,7 @@ android {
         }
     }
     defaultConfig {
+        buildConfigField("boolean", "BUNDLED_ENGINES", bundleEngines.toString())
         buildConfigField("boolean", "TINYASR_ENABLED", enableTinyAsr.toString())
         buildConfigField("boolean", "OCR_ENABLED", enableOcr.toString())
         if (nativeBuild) {

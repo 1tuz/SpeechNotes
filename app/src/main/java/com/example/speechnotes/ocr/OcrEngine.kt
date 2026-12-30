@@ -89,6 +89,7 @@ class OcrEngine(context: Context, private val downloads: AiModelDownloadManager)
     private fun ensureLoaded(): Long {
         if (handle != 0L) return handle
         val files = OcrModelKit.models.map(downloads::modelFile)
+        check(OcrNative.nativeIsAvailable())
         val created = OcrNative.nativeCreate(
             files[0].absolutePath,
             files[1].absolutePath,

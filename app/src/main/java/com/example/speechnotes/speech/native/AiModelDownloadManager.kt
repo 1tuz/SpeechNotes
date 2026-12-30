@@ -101,17 +101,37 @@ class AiModelDownloadManager(context: Context) {
     private val downloading = AtomicBoolean(false)
     private val directory get() = File(appContext.noBackupFilesDir, DIRECTORY)
 
-    fun isInstalled(model: Model): Boolean = synchronized(installLock) {
+    private val parent = appContext.noBackupFilesDir
+
+    private val Model.engine: NativeEngine
+        get() = when (this) {
+            Model.TRANSLATION, Model.TRANSLATION_COMPACT -> NativeEngine.LLAMA
+            Model.QWEN_CORRECTION, Model.EMBEDDING_SEARCH -> NativeEngine.LITERT
+            else -> NativeEngine.OCR
+        }
+
+    fun isInstalled(model: Model): Boolean = hasWeights(model) && model.engine.installed(parent)
+
+    fun weightBytes(model: Model) = if (hasWeights(model)) 0L else model.sizeBytes
+    fun engineBytes(model: Model) = model.engine.missingBytes(parent)
+    fun downloadBytes(model: Model) = weightBytes(model) + engineBytes(model)
+
+    // Each shared library contributes to just one installed card in the storage chart.
+    private fun ownsEngine(model: Model) = Model.entries.firstOrNull {
+        it.engine == model.engine && hasWeights(it)
+    } == model
+
+    private fun hasWeights(model: Model): Boolean {
         val file = File(directory, model.fileName)
         val marker = markerFile(model)
-        file.isFile && file.length() == model.sizeBytes &&
+        return file.isFile && file.length() == model.sizeBytes &&
             marker.isFile && runCatching { marker.readText() == installId(model) }.getOrDefault(false)
     }
 
     /** Exact bytes occupied by the verified model file. */
-    fun installedSizeBytes(model: Model): Long? = synchronized(installLock) {
-        if (!isInstalled(model)) return@synchronized null
-        File(directory, model.fileName).length()
+    fun installedSizeBytes(model: Model): Long? {
+        if (!isInstalled(model)) return null
+        return model.sizeBytes + if (ownsEngine(model)) model.engine.installedBytes else 0L
     }
 
     /** Download on a worker; progress and result callbacks are delivered on the main thread. */
@@ -130,7 +150,7 @@ class AiModelDownloadManager(context: Context) {
 
     /** True when a complete-looking model file is on disk but has not been marked as installed. */
     fun hasRecoverableFile(model: Model): Boolean = synchronized(installLock) {
-        if (isInstalled(model)) return@synchronized false
+        if (!model.engine.installed(parent) || hasWeights(model)) return@synchronized false
         val complete = File(directory, model.fileName)
         complete.isFile && complete.length() == model.sizeBytes || directory.listFiles().orEmpty().any {
             it.isFile && it.name.startsWith("${model.fileName}.part-") && it.length() == model.sizeBytes
@@ -180,6 +200,9 @@ class AiModelDownloadManager(context: Context) {
         if (!file.renameTo(retired)) return@synchronized false
         marker.delete()
         executor.execute { retired.delete() }
+        if (Model.entries.none { it.engine == model.engine && hasWeights(it) }) {
+            return@synchronized model.engine.remove(parent)
+        }
         true
     }
 
@@ -192,10 +215,13 @@ class AiModelDownloadManager(context: Context) {
         check(verified && file.isFile && sha256(file) == model.sha256) {
             "${model.fileName} is missing or damaged. Download it again in Settings."
         }
+        model.engine.load(parent)
         return file
     }
 
     private fun downloadAndInstall(model: Model, onProgress: (Int) -> Unit) = synchronized(installLock) {
+        val engineShare = (100 * model.engine.missingBytes(parent) / downloadBytes(model).coerceAtLeast(1)).toInt()
+        model.engine.ensure(parent) { n -> main.post { onProgress(n * engineShare / 100) } }
         if (isInstalled(model)) {
             main.post { onProgress(100) }
             return@synchronized
@@ -233,7 +259,7 @@ class AiModelDownloadManager(context: Context) {
                             val progress = (received * 100 / length).toInt().coerceIn(0, 99)
                             if (progress != lastProgress) {
                                 lastProgress = progress
-                                main.post { onProgress(progress) }
+                                main.post { onProgress(engineShare + progress * (100 - engineShare) / 100) }
                             }
                         }
                     }

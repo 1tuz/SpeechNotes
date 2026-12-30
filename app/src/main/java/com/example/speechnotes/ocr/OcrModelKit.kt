@@ -18,10 +18,14 @@ internal object OcrModelKit {
         Model.OCR_DICT,
     )
 
-    val expectedSizeBytes: Long get() = models.sumOf(Model::sizeBytes)
+    fun downloadBytes(downloads: AiModelDownloadManager): Long {
+        val missing = models.filterNot(downloads::isInstalled)
+        if (missing.isEmpty()) return 0L
+        return missing.sumOf { downloads.weightBytes(it) } + downloads.engineBytes(missing.first())
+    }
 
     /** Whether this build can read text at all, models aside. */
-    fun isSupported(): Boolean = BuildConfig.OCR_ENABLED && OcrNative.isAvailable()
+    fun isSupported(): Boolean = BuildConfig.OCR_ENABLED
 
     fun isInstalled(downloads: AiModelDownloadManager): Boolean = models.all(downloads::isInstalled)
 

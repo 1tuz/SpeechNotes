@@ -7,17 +7,7 @@ import android.graphics.Bitmap
  * must be called from one thread at a time; [OcrEngine] is that owner.
  */
 internal object OcrNative {
-    private val loaded: Boolean = try {
-        System.loadLibrary("ocr_jni")
-        nativeIsAvailable()
-    } catch (_: UnsatisfiedLinkError) {
-        // A build without the OCR native target, or a device that cannot load it.
-        false
-    }
-
-    fun isAvailable(): Boolean = loaded
-
-    private external fun nativeIsAvailable(): Boolean
+    external fun nativeIsAvailable(): Boolean
 
     /**
      * Loads the detection network (param + weights), the recognition network and its dictionary.

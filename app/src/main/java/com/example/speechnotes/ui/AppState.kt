@@ -38,7 +38,7 @@ data class DictationUiState(
     val languages: LanguageSelection,
     val supportedLanguages: List<String>,
     val liveSpeakerTranscript: SpeakerTranscript? = null,
-    /** Speaker separation of THIS recording; a session always starts without it. */
+    /** Speaker separation of THIS recording. */
     val diarizationActive: Boolean = false,
     /** The separation model is installed, so the session toggle is offered at all. */
     val diarizationAvailable: Boolean = false,
@@ -119,6 +119,8 @@ data class AppUiState(
     val speakerProcessingNoteId: Long? = null,
     val liveSpeakerTurns: List<SpeakerTurn> = emptyList(),
     val dictationError: String? = null,
+    val dictationSetupOpen: Boolean = false,
+    val playbackCaptureAvailable: Boolean = false,
     val languagePickerOpen: Boolean = false,
     val settingsPage: SettingsPage? = null,
     val aiReview: AiReviewUiState? = null,
@@ -236,6 +238,9 @@ interface AppActions {
     fun restoreAiOriginal()
 
     // Dictation
+    fun confirmDictationSetup(playback: Boolean, diarization: Boolean)
+    fun dismissDictationSetup()
+    fun openDictationModels()
     fun stopRecording()
     fun cancelRecording()
     fun pauseRecording()

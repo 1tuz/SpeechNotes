@@ -8,6 +8,7 @@ import com.example.speechnotes.Note
 import org.json.JSONArray
 import org.json.JSONObject
 import com.example.speechnotes.speech.native.AiModelDownloadManager
+import com.example.speechnotes.speech.native.NativeEngine
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Conversation
@@ -205,6 +206,7 @@ class LocalAiRuntime(context: Context) : Closeable {
                 embeddingEngine?.close()
                 embeddingEngine = null
                 postProgress(onProgress, results.size, chunks.size, modelLoading = true)
+                NativeEngine.LITERT.load(appContext.noBackupFilesDir)
                 val engine = languageEngine ?: Engine(
                     EngineConfig(
                         modelPath = downloads.modelFile(AiModelDownloadManager.Model.QWEN_CORRECTION).absolutePath,
@@ -407,6 +409,7 @@ class LocalAiRuntime(context: Context) : Closeable {
 
             languageEngine?.close()
             languageEngine = null
+            NativeEngine.LITERT.load(appContext.noBackupFilesDir)
             val engine = embeddingEngine ?: EmbeddingEngine(
                 EmbeddingEngineConfig(
                     modelPath = downloads.modelFile(AiModelDownloadManager.Model.EMBEDDING_SEARCH).absolutePath,

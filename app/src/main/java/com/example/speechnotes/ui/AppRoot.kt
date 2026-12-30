@@ -7,6 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +19,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.example.speechnotes.R
 
 /**
@@ -305,6 +313,51 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
             }
         }
 
+        if (state.dictationSetupOpen) {
+            var playback by rememberSaveable { mutableStateOf(false) }
+            var diarization by rememberSaveable { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = actions::dismissDictationSetup,
+                title = { Text(stringResource(R.string.dict_source_title)) },
+                text = {
+                    Column {
+                        Row(Modifier.fillMaxWidth().clickable { playback = false }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = !playback, onClick = { playback = false })
+                            Text(stringResource(R.string.dict_source_microphone), Modifier.padding(start = 8.dp))
+                        }
+                        if (state.playbackCaptureAvailable) {
+                            Row(Modifier.fillMaxWidth().clickable { playback = true }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = playback, onClick = { playback = true })
+                                Text(stringResource(R.string.dict_source_playback), Modifier.padding(start = 8.dp))
+                            }
+                        }
+                        if (playback) {
+                            Text(
+                                stringResource(R.string.dict_playback_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (state.diarizationInstalled) {
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.diarization_title), Modifier.weight(1f))
+                                Switch(checked = diarization, onCheckedChange = { diarization = it })
+                            }
+                        } else {
+                            TextButton(onClick = actions::openDictationModels) {
+                                Text(stringResource(R.string.dict_source_get_diarization))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { actions.confirmDictationSetup(playback, diarization && state.diarizationInstalled) }) {
+                        Text(stringResource(R.string.dict_source_continue))
+                    }
+                },
+                dismissButton = { TextButton(onClick = actions::dismissDictationSetup) { Text(stringResource(R.string.common_cancel)) } },
+            )
+        }
         if (state.showModelOnboarding) ModelOnboardingDialog(
             cards = state.modelCards.filter { !it.optional || it.showInSetup },
             allModelsInstalled = state.modelCards.any { !it.optional } && state.modelCards.filterNot { it.optional }.all { it.installed },

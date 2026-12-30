@@ -1,6 +1,7 @@
 package com.example.speechnotes.speech.diarization
 
 import android.content.Context
+import com.example.speechnotes.speech.native.NativeEngine
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -42,11 +43,16 @@ class SpeakerDiarizationModelKit(context: Context) {
         }
     }
 
-    val expectedSizeBytes: Long get() = Artifact.entries.sumOf { it.sizeBytes }
-    val expectedSizeLabel: String get() = "22.9 MiB"
+    private val engine = NativeEngine.SPEAKERS
+    private val base = appContext.noBackupFilesDir
+    private val weightsBytes = Artifact.entries.sumOf { it.sizeBytes }
+    val expectedSizeBytes get() = engine.missingBytes(base) + if (hasWeights()) 0L else weightsBytes
+    val expectedSizeLabel get() = "${(weightsBytes + engine.downloadBytes + 500_000) / 1_000_000} MB"
 
     /** Cheap offline availability check. A receipt is only written after both hashes are verified. */
-    fun isInstalled(): Boolean = synchronized(installLock) {
+    fun isInstalled(): Boolean = hasWeights() && engine.installed(base)
+
+    private fun hasWeights(): Boolean = run {
         val marker = File(directory, INSTALL_MARKER)
         marker.isFile && runCatching { marker.readText() == INSTALL_ID }.getOrDefault(false) &&
             Artifact.entries.all { artifact ->
@@ -56,7 +62,7 @@ class SpeakerDiarizationModelKit(context: Context) {
     }
 
     fun installedSizeBytes(): Long? = synchronized(installLock) {
-        if (isInstalled()) expectedSizeBytes else null
+        if (isInstalled()) weightsBytes + engine.installedBytes else null
     }
 
     /**
@@ -84,11 +90,11 @@ class SpeakerDiarizationModelKit(context: Context) {
     fun delete(): Boolean {
         activeDownload.get()?.cancel()
         return synchronized(installLock) {
-            if (!directory.exists()) return@synchronized true
+            if (!directory.exists()) return@synchronized engine.remove(base)
             val retired = File(directory.parentFile, "$MODEL_DIRECTORY.deleted-${System.nanoTime()}")
             if (!directory.renameTo(retired)) return@synchronized false
             executor.execute { retired.deleteRecursively() }
-            true
+            engine.remove(base)
         }
     }
 
@@ -100,10 +106,18 @@ class SpeakerDiarizationModelKit(context: Context) {
         check(sha256(segmentation) == Artifact.PYANNOTE.sha256 && sha256(embedding) == Artifact.REDIMNET.sha256) {
             "Speaker diarization models are damaged. Download them again in Settings."
         }
+        engine.load(base)
         ModelFiles(segmentation, embedding)
     }
 
     private fun downloadAndInstall(handle: DownloadHandle, onProgress: (Int) -> Unit) = synchronized(installLock) {
+        handle.checkCancelled()
+        val total = expectedSizeBytes
+        val engineBytes = engine.missingBytes(base)
+        engine.ensure(base, handle::setConnection, handle::checkCancelled) { percent ->
+            val n = packageDownloadProgress(engineBytes * percent / 100, total)
+            main.post { onProgress(n) }
+        }
         handle.checkCancelled()
         if (isInstalled()) {
             main.post { onProgress(100) }
@@ -118,7 +132,7 @@ class SpeakerDiarizationModelKit(context: Context) {
             Artifact.entries.forEach { artifact ->
                 handle.checkCancelled()
                 downloadArtifact(artifact, staging, handle) { received ->
-                    val progress = packageDownloadProgress(completedBytes + received, expectedSizeBytes)
+                    val progress = packageDownloadProgress(engineBytes + completedBytes + received, total)
                     main.post { onProgress(progress) }
                 }
                 completedBytes += artifact.sizeBytes

@@ -2,7 +2,6 @@ package com.example.speechnotes.speech.diarization
 
 /** JNI adapter; speaker_cluster.h is pure C ABI and can be reused by other platform hosts. */
 internal object SpeakerClusterNative {
-    init { System.loadLibrary("speaker_cluster_jni") }
 
     /**
      * [threshold] gates live matching; [clusterDistanceThreshold] cuts the final average-linkage

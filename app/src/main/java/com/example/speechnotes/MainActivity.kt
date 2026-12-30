@@ -70,7 +70,6 @@ import com.example.speechnotes.speech.languages.RecognitionLanguageSettings
 import com.example.speechnotes.speech.languages.RecognitionLanguages
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AiModelDownloadManager
-import com.example.speechnotes.speech.native.WrenPackage
 import com.example.speechnotes.speech.native.WrenInstallViewModel
 import com.example.speechnotes.speech.native.TranslationModel
 import com.example.speechnotes.speech.native.translationLabel
@@ -312,10 +311,46 @@ class MainActivity : ComponentActivity(), AppActions {
             .onFailure { postMessage(getString(R.string.dict_export_failed, it.message.orEmpty())) }
     }
 
+    private var dictationSetupOpen by mutableStateOf(false)
+    private var capturePlayback = false
+    private var captureDiarization = false
+    private var captureStage: String? = null
+    private var lostRecordingTarget = false
+
+    private val projectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val expected = captureStage == "projection" && capturePlayback && !lostRecordingTarget
+        captureStage = null
+        val data = result.data
+        if (expected && result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            DictationService.startPlayback(this, result.resultCode, data,
+                ready = { projection ->
+                    if (isFinishing || isDestroyed || isRecording || tinyAsrEngine == null) {
+                        DictationService.stop(this)
+                        recordingTarget = null
+                        announceDictationIssue(getString(R.string.dict_playback_failed))
+                    } else startRecording(projection)
+                },
+                error = {
+                    recordingTarget = null
+                    announceDictationIssue(getString(R.string.dict_playback_failed))
+                })
+        } else {
+            recordingTarget = null
+        }
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { granted ->
-        if (granted[Manifest.permission.RECORD_AUDIO] == true) startRecording() else {
+    ) { _ ->
+        val expected = captureStage == "permission" && !lostRecordingTarget
+        captureStage = null
+        if (!expected) {
+            recordingTarget = null
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            beginSelectedCapture()
+        } else {
             recordingTarget = null
             announceDictationIssue(getString(R.string.mic_rationale))
         }
@@ -333,6 +368,11 @@ class MainActivity : ComponentActivity(), AppActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        capturePlayback = savedInstanceState?.getBoolean("capture_playback") ?: false
+        captureDiarization = savedInstanceState?.getBoolean("capture_diarization") ?: false
+        captureStage = savedInstanceState?.getString("capture_stage")
+        lostRecordingTarget = savedInstanceState?.getBoolean("capture_had_target") == true
+        dictationSetupOpen = savedInstanceState?.getBoolean("capture_setup_open") == true && !lostRecordingTarget
         cameraOutputFile = savedInstanceState?.getString(STATE_CAMERA_OUTPUT_FILE)?.let(::cacheImageFile)
         capturedImageFile = savedInstanceState?.getString(STATE_CAPTURED_IMAGE_FILE)?.let(::cacheImageFile)
         savedInstanceState?.getString(STATE_IMAGE_URI)?.let { uri ->
@@ -588,6 +628,8 @@ class MainActivity : ComponentActivity(), AppActions {
         speakerProcessingNoteId = speakerProcessingNoteId,
         liveSpeakerTurns = liveSpeakerTurns,
         diarizationInstalled = diarizationInstalled,
+        dictationSetupOpen = dictationSetupOpen,
+        playbackCaptureAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
         diarizationDownloadProgress = diarizationDownloadProgress,
         diarizationError = diarizationDownloadError,
         diarizationExpectedSize = diarizationModels.expectedSizeLabel,
@@ -1361,7 +1403,7 @@ class MainActivity : ComponentActivity(), AppActions {
             installedSizeBytes = ocrModelBytes,
             onDownload = { downloadOcrKit() },
             onDelete = { deleteOcrKit() },
-            expectedSizeBytes = OcrModelKit.expectedSizeBytes,
+            expectedSizeBytes = OcrModelKit.downloadBytes(aiModelDownloadManager),
             checking = OcrModelKit.models.any { it in recoveringModels },
             queued = modelChainRunning && !ocrInstalled &&
                 OcrModelKit.models.none { it in aiProgress || it in recoveringModels },
@@ -1704,6 +1746,31 @@ class MainActivity : ComponentActivity(), AppActions {
             storageError = getString(R.string.recovery_blocker)
             return
         }
+        capturePlayback = false
+        captureDiarization = false
+        lostRecordingTarget = false
+        dictationSetupOpen = true
+    }
+
+    override fun confirmDictationSetup(playback: Boolean, diarization: Boolean) {
+        if (!dictationSetupOpen || lostRecordingTarget) return
+        dictationSetupOpen = false
+        capturePlayback = playback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        captureDiarization = diarization && diarizationInstalled
+        requestCapturePermissions()
+    }
+
+    override fun dismissDictationSetup() {
+        dictationSetupOpen = false
+        recordingTarget = null
+    }
+
+    override fun openDictationModels() {
+        dismissDictationSetup()
+        openModels()
+    }
+
+    private fun requestCapturePermissions() {
         val needed = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             needed += Manifest.permission.RECORD_AUDIO
@@ -1713,10 +1780,27 @@ class MainActivity : ComponentActivity(), AppActions {
             // Only makes the ongoing-dictation notification visible; the recording works either way.
             needed += Manifest.permission.POST_NOTIFICATIONS
         }
-        if (needed.isEmpty()) startRecording() else permissionLauncher.launch(needed.toTypedArray())
+        if (needed.isEmpty()) beginSelectedCapture() else {
+            captureStage = "permission"
+            permissionLauncher.launch(needed.toTypedArray())
+        }
     }
 
-    private fun startRecording() {
+    private fun beginSelectedCapture() {
+        if (capturePlayback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            captureStage = "projection"
+            runCatching { projectionLauncher.launch(manager.createScreenCaptureIntent()) }.onFailure {
+                captureStage = null
+                recordingTarget = null
+                announceDictationIssue(getString(R.string.dict_playback_failed))
+            }
+        } else {
+            startRecording()
+        }
+    }
+
+    private fun startRecording(projection: android.media.projection.MediaProjection? = null) {
         if (isRecording || isFinishingRecording) return
         recordingStartHapticSent = false
         dictationPieces = emptyList()
@@ -1733,9 +1817,7 @@ class MainActivity : ComponentActivity(), AppActions {
         isCancellingRecording = false
         recordingPaused = false
         usingTinyAsr = tinyAsrEngine != null
-        // Every session starts without separation; the on-screen toggle enables it for this
-        // recording only — including mid-session, without interrupting the capture.
-        sessionDiarizationEnabled = false
+        sessionDiarizationEnabled = captureDiarization && diarizationInstalled
         liveSpeakerError = null
         liveSpeakerCoverageMs = 0L
         captureSamples.set(0L)
@@ -1754,9 +1836,13 @@ class MainActivity : ComponentActivity(), AppActions {
         DictationControls.onPause = { pauseRecording() }
         DictationControls.onResume = { resumeRecording() }
         DictationControls.onSaveStop = { finishRecording(save = true) }
+        DictationControls.onProjectionStopped = {
+            finishRecording(save = true)
+            postMessage(getString(R.string.dict_playback_stopped))
+        }
         isRecording = true
         // Keeps the microphone alive when the app goes to the background; recording works without it too.
-        runCatching { DictationService.start(this) }
+        if (projection == null) runCatching { DictationService.start(this) }
         updateDictationNotification()
         if (usingTinyAsr) {
             // The session takes the languages of this moment; later changes wait for the next one.
@@ -1766,6 +1852,7 @@ class MainActivity : ComponentActivity(), AppActions {
             // Archive from the first block whenever the model exists: enabling separation
             // mid-recording needs the whole timeline for the final refinement to align.
             tinyAsrEngine?.archiveAudio = diarizationInstalled
+            tinyAsrEngine?.playbackProjection = projection
             tinyAsrEngine?.start()
         } else {
             speechEngine.release()
@@ -2062,6 +2149,11 @@ class MainActivity : ComponentActivity(), AppActions {
     // ---- Lifecycle ----
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("capture_playback", capturePlayback)
+        outState.putBoolean("capture_diarization", captureDiarization)
+        outState.putString("capture_stage", captureStage)
+        outState.putBoolean("capture_setup_open", dictationSetupOpen)
+        outState.putBoolean("capture_had_target", recordingTarget != null && (dictationSetupOpen || captureStage != null))
         selectedId?.let { outState.putLong(STATE_SELECTED_NOTE_ID, it) }
             ?: outState.remove(STATE_SELECTED_NOTE_ID)
         settingsPage?.let { outState.putString(STATE_SETTINGS_PAGE, it.name) }
@@ -2336,8 +2428,8 @@ class MainActivity : ComponentActivity(), AppActions {
             category = TranslationModel.WREN.label,
             icon = R.drawable.ic_translate_24,
             installed = wren.installed,
-            installedSizeBytes = WrenPackage.installedBytes.takeIf { wren.installed },
-            expectedSizeBytes = WrenPackage.DOWNLOAD_BYTES,
+            installedSizeBytes = wren.installedBytes.takeIf { wren.installed },
+            expectedSizeBytes = wren.downloadBytes,
             progress = wren.progress,
             error = if (wren.failed) getString(R.string.mt_download_failed) else null,
             optional = true,
@@ -2371,10 +2463,10 @@ class MainActivity : ComponentActivity(), AppActions {
                 error = aiErrors[model],
                 category = model.translationLabel(),
                 icon = R.drawable.ic_translate_24,
-                installedSizeBytes = model.sizeBytes.takeIf { model in installedTranslators },
+                installedSizeBytes = if (model in installedTranslators) aiModelDownloadManager.installedSizeBytes(model) else null,
                 onDownload = { downloadAiModel(model) },
                 onDelete = { deleteAiModel(model) },
-                expectedSizeBytes = model.sizeBytes,
+                expectedSizeBytes = aiModelDownloadManager.downloadBytes(model),
                 checking = model in recoveringModels,
                 optional = true,
                 effectWhenRemoved = getString(R.string.mt_remove),
@@ -2390,7 +2482,7 @@ class MainActivity : ComponentActivity(), AppActions {
             installedSizeBytes = qwenModelBytes,
             onDownload = { downloadAiModel(Model.QWEN_CORRECTION) },
             onDelete = { deleteAiModel(Model.QWEN_CORRECTION) },
-            expectedSizeBytes = Model.QWEN_CORRECTION.sizeBytes,
+            expectedSizeBytes = aiModelDownloadManager.downloadBytes(Model.QWEN_CORRECTION),
             checking = Model.QWEN_CORRECTION in recoveringModels,
             queued = modelChainRunning && !qwenInstalled && Model.QWEN_CORRECTION !in aiProgress && Model.QWEN_CORRECTION !in recoveringModels,
             effectWhenRemoved = getString(R.string.delete_warning_ai),
@@ -2405,7 +2497,7 @@ class MainActivity : ComponentActivity(), AppActions {
             installedSizeBytes = embeddingModelBytes,
             onDownload = { downloadAiModel(Model.EMBEDDING_SEARCH) },
             onDelete = { deleteAiModel(Model.EMBEDDING_SEARCH) },
-            expectedSizeBytes = Model.EMBEDDING_SEARCH.sizeBytes,
+            expectedSizeBytes = aiModelDownloadManager.downloadBytes(Model.EMBEDDING_SEARCH),
             checking = Model.EMBEDDING_SEARCH in recoveringModels,
             queued = modelChainRunning && !embeddingInstalled && Model.EMBEDDING_SEARCH !in aiProgress && Model.EMBEDDING_SEARCH !in recoveringModels,
             effectWhenRemoved = getString(R.string.delete_warning_search),
@@ -2528,9 +2620,11 @@ class MainActivity : ComponentActivity(), AppActions {
             aiProgress = aiProgress - model
             result.onSuccess {
                 when (model) {
-                    in translators -> installedTranslators += model
-                    Model.QWEN_CORRECTION -> qwenInstalled = true
-                    Model.EMBEDDING_SEARCH -> embeddingInstalled = true
+                    in translators -> installedTranslators = translators.filter(aiModelDownloadManager::isInstalled).toSet()
+                    Model.QWEN_CORRECTION, Model.EMBEDDING_SEARCH -> {
+                        qwenInstalled = aiModelDownloadManager.isInstalled(Model.QWEN_CORRECTION)
+                        embeddingInstalled = aiModelDownloadManager.isInstalled(Model.EMBEDDING_SEARCH)
+                    }
                     else -> {
                         ocrEngine.reset()
                         ocrInstalled = OcrModelKit.isInstalled(aiModelDownloadManager)

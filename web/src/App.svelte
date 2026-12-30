@@ -11,7 +11,7 @@
   import { attachments } from './attachments';
   import { fileKind, fileMime } from './file-kind';
   import { generatedTitle, type Note } from './notes';
-  import { DictationController } from './speech/dictation';
+  import { DictationController, type AudioSource } from './speech/dictation';
   import { WaveformMeter } from './speech/waveform';
   import { applyTheme } from './theme';
   import Icon from './Icon.svelte';
@@ -64,6 +64,9 @@
   }
 
   let recording = $state(false);
+  let startingRecording = $state(false);
+  let chooseSource = $state(false);
+  let audioSource: AudioSource = $state('microphone');
   let paused = $state(false);
   let finishing = $state(false);
   let cancelling = $state(false);
@@ -253,6 +256,10 @@
   }
 
   async function startRecording() {
+    if (startingRecording) return;
+    chooseSource = false;
+    startingRecording = true;
+    let captureEnded = false;
     editorScreen?.flushPending();
     try {
       dictation = new DictationController();
@@ -261,25 +268,28 @@
       dictLanguage = null;
       committedText = '';
       partialText = '';
-      diarization = false;
       seconds = 0;
       recording = true; paused = false; finishing = false; cancelling = false;
       settings = false; creating = false;
       await dictation.start({
+        captureEnded: () => {
+          captureEnded = true;
+          if (!startingRecording) { showMessage('Передача звука завершена. Запись сохраняется.'); void saveRecording(); }
+        },
         level: (rms) => { if (meter && !paused && !finishing && !cancelling) meter.push(rms, performance.now()); },
         speech: (value) => (seconds = value),
         commit: (newWords) => (committedText = appendWords(committedText, newWords)),
         partial: (text) => (partialText = text),
         language: (code) => (dictLanguage = code),
         error: (message) => (dictError = message),
-      });
+      }, audioSource);
+      startingRecording = false;
+      if (captureEnded) { showMessage('Передача звука завершена. Запись сохраняется.'); void saveRecording(); }
     } catch (reason) {
       recording = false;
       dictation = undefined;
-      error = reason instanceof Error && reason.message === 'Нет доступа к микрофону'
-        ? 'Нет доступа к микрофону'
-        : 'Не удалось начать запись. Проверьте доступ к микрофону и настройки браузера.';
-    }
+      error = reason instanceof Error ? reason.message : 'Не удалось начать запись. Проверьте настройки браузера.';
+    } finally { startingRecording = false; }
   }
   function pauseRecording() {
     if (!dictation || finishing || cancelling) return;
@@ -303,11 +313,16 @@
       active = note;
       if (!await save(note)) throw new Error('Не удалось сохранить заметку');
       baseSaved = true;
-      if (diarization && result.words.length) {
+      if (diarization && !result.words.length) {
+        showMessage('Не удалось разделить спикеров: нет распознанных слов. Аудиозапись сохранена.');
+        return;
+      }
+      if (diarization) {
+        diarizationStatus = 'Разделение спикеров: подготовка…';
         try {
           const { diarizeRecording } = await import('./diarization/recording');
           diarizationAbort = new AbortController();
-          const labeled = await diarizeRecording(result.blob, result.words, status => (diarizationStatus = status), diarizationAbort.signal);
+          const labeled = await diarizeRecording(result.blob, result.words, status => (diarizationStatus = status.startsWith('Разделение спикеров') ? status : `Разделение спикеров: ${status}`), diarizationAbort.signal);
           if (labeled) {
             active = { ...note, text: labeled, updatedAt: Date.now() };
             if (!await save(active)) return;
@@ -427,6 +442,10 @@
   }
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || dialog || recording) return;
+    if (chooseSource) {
+      if (event.key === 'Escape') { chooseSource = false; event.preventDefault(); }
+      return;
+    }
     if (event.key === 'Escape' && creating) { creating = false; event.preventDefault(); return; }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       const search = document.querySelector<HTMLInputElement>('.search input');
@@ -449,7 +468,7 @@
   // Обновление предлагается, когда приложение в покое: идёт запись/сохранение/импорт,
   // распознавание или AI, открыты диалоги и приветствие, либо есть несохранённый текст.
   // В настройках диалог появляется только после ручной проверки, чтобы не мешать.
-  let updateSafe = $derived(!initializing && !modelOperations && !recording && !finishing && !cancelling && !importing && !dialog && !showWelcome && !welcomePending && !creating && !recoveryUrl && saveState === 'saved');
+  let updateSafe = $derived(!initializing && !modelOperations && !recording && !finishing && !cancelling && !importing && !dialog && !showWelcome && !welcomePending && !creating && !chooseSource && !recoveryUrl && saveState === 'saved');
   let showUpdate = $derived(!!pendingUpdate && pendingUpdate !== skippedUpdate && updateSafe && (!settings || (manualUpdate && settingsView === 'main')));
   $effect.pre(() => {
     // При правке текста сохраняем URL уже открытого вложения.
@@ -477,7 +496,7 @@
       onSearch={(value) => (query = value)}
       onToggleMenu={() => (creating = !creating)}
       onOpen={(note) => { editorScreen?.flushPending(); active = active?.id === note.id ? active : note; settings = false; creating = false; }}
-      onDictate={() => { creating = false; void startRecording(); }}
+      onDictate={() => { creating = false; audioSource = 'microphone'; diarization = false; chooseSource = true; }}
       onWrite={() => { creating = false; void create(); }}
       onCapture={() => { creating = false; captureInput?.click(); }}
       onImportImage={() => { creating = false; openImport('image'); }}
@@ -502,6 +521,7 @@
         {paused}
         {finishing}
         {cancelling}
+        starting={startingRecording}
         language={dictLanguage}
         {committedText}
         {diarization}
@@ -552,6 +572,30 @@
       <div class="dialog-actions">
         <button onclick={() => finishWelcome(false)}>Позже</button>
         <button onclick={() => finishWelcome(true)}>Выбрать модели</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if chooseSource}
+  <div class="dialog-scrim" role="presentation">
+    <div class="dialog source-dialog" role="dialog" aria-modal="true" aria-labelledby="source-title">
+      <h2 id="source-title">Источник звука</h2>
+      <div class="source-options">
+        <label><input type="radio" name="audio-source" value="microphone" bind:group={audioSource} /> Микрофон</label>
+        <label><input type="radio" name="audio-source" value="system" bind:group={audioSource} /> Звук вкладки или системы</label>
+        <label><input type="radio" name="audio-source" value="both" bind:group={audioSource} /> Микрофон и звук вкладки или системы</label>
+      </div>
+      <label class="source-diarization"><input type="checkbox" bind:checked={diarization} /> Разделение спикеров</label>
+      {#if diarization}
+        <p>После остановки записи приложение разделит реплики. При первом запуске загрузятся модели (24 МБ).</p>
+      {/if}
+      {#if audioSource !== 'microphone'}
+        <p>В диалоге браузера выберите вкладку или экран и включите передачу звука. Эта возможность зависит от браузера и системы. Изображение не записывается.</p>
+      {/if}
+      <div class="dialog-actions">
+        <button onclick={() => (chooseSource = false)}>Отмена</button>
+        <button onclick={() => void startRecording()}>Начать</button>
       </div>
     </div>
   </div>

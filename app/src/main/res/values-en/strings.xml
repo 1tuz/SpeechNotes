@@ -505,4 +505,12 @@ Changes are temporarily locked to protect the original data.</string>
     <string name="mt_leave">Close without saving the translation?</string>
     <string name="mt_notes">Notes</string>
     <string name="mt_menu">Menu</string>
+    <string name="dict_source_title">Recording source</string>
+    <string name="dict_source_microphone">Microphone</string>
+    <string name="dict_source_playback">System audio</string>
+    <string name="dict_source_continue">Continue</string>
+    <string name="dict_playback_hint">Android will ask to share your screen. Only audio from apps that allow capture is recorded. The microphone stays off.</string>
+    <string name="dict_playback_failed">Could not start system audio capture</string>
+    <string name="dict_playback_stopped">System audio capture permission was revoked</string>
+    <string name="dict_source_get_diarization">Download speaker separation model</string>
 </resources>

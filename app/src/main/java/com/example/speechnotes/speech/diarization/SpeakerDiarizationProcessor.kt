@@ -18,13 +18,12 @@ import java.nio.FloatBuffer
  * fallbacks are marked so they can never train a profile.
  */
 class SpeakerDiarizationProcessor(private val context: Context) : AutoCloseable {
+    private val files = SpeakerDiarizationModelKit(context).verifiedModelFiles()
     private val environment = OrtEnvironment.getEnvironment()
     private val options = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(1)
         setInterOpNumThreads(1)
     }
-    private val kit = SpeakerDiarizationModelKit(context)
-    private val files = kit.verifiedModelFiles()
     private val segmentation = environment.createSession(files.segmentation.absolutePath, options)
     private val embedding = environment.createSession(files.embedding.absolutePath, options)
     // Имена входов читаются из модели, а не константой: общий с вебом экспорт

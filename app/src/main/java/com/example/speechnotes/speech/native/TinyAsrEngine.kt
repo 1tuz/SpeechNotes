@@ -1,6 +1,10 @@
 package com.example.speechnotes.speech.native
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.projection.MediaProjection
+import android.os.Build
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -53,6 +57,7 @@ class TinyAsrEngine(
 ) {
     /** Capture PCM only for the optional local speaker feature. Read on the next start. */
     @Volatile var archiveAudio: Boolean = false
+    @Volatile var playbackProjection: MediaProjection? = null
     val initialLanguageTag: String? get() = startLanguage
 
     @Volatile private var correctionRules: List<DictionaryRule> = correctionRules.toList()
@@ -341,13 +346,25 @@ class TinyAsrEngine(
             )
             if (minBuffer <= 0) throw IllegalStateException("16 kHz microphone capture is unavailable")
             val chunkSamples = max(1, chunkMs * SAMPLE_RATE / 1000)
-            audio = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                max(minBuffer, chunkSamples * 2 * 4),
-            )
+            val projection = playbackProjection
+            audio = if (projection != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val capture = AudioPlaybackCaptureConfiguration.Builder(projection)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+                val format = AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+                AudioRecord.Builder().setAudioFormat(format)
+                    .setBufferSizeInBytes(max(minBuffer, chunkSamples * 2 * 4))
+                    .setAudioPlaybackCaptureConfig(capture).build()
+            } else {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, max(minBuffer, chunkSamples * 2 * 4),
+                )
+            }
             if (audio.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException("Unable to initialize the microphone")
             }

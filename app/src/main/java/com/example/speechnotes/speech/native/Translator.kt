@@ -23,7 +23,8 @@ enum class TranslationModel(val download: Model?, val label: String) {
 }
 
 internal class Translator(context: Context, private val model: TranslationModel) {
-    private val wrenDirectory = WrenPackage.directory(context.noBackupFilesDir)
+    private val parent = context.noBackupFilesDir
+    private val wrenDirectory = WrenPackage.directory(parent)
     private val lock = Mutex()
     private var handle = 0L
     private var closed = false
@@ -47,7 +48,7 @@ internal class Translator(context: Context, private val model: TranslationModel)
     private suspend fun wren(text: String, from: String, to: String) = lock.withLock {
         check(!closed)
         if (handle == 0L) {
-            System.loadLibrary("wren")
+            NativeEngine.WREN.load(parent)
             handle = openWren(wrenDirectory.absolutePath)
             check(handle != 0L)
         }
@@ -57,7 +58,6 @@ internal class Translator(context: Context, private val model: TranslationModel)
     private val files = AiModelDownloadManager(context)
     // Verify once per screen, off the main thread. The file is mapped only during inference.
     private val path by lazy {
-        System.loadLibrary("mtllama")
         files.modelFile(checkNotNull(model.download)).absolutePath
     }
 

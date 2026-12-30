@@ -507,4 +507,12 @@
     <string name="mt_leave">Закрити переклад без збереження?</string>
     <string name="mt_notes">Нотатки</string>
     <string name="mt_menu">Меню</string>
+    <string name="dict_source_title">Джерело запису</string>
+    <string name="dict_source_microphone">Мікрофон</string>
+    <string name="dict_source_playback">Системний звук</string>
+    <string name="dict_source_continue">Продовжити</string>
+    <string name="dict_playback_hint">Android запитає доступ до екрана. Записується лише звук програм, які дозволяють захоплення. Мікрофон не використовується.</string>
+    <string name="dict_playback_failed">Не вдалося почати запис системного звуку</string>
+    <string name="dict_playback_stopped">Дозвіл на запис системного звуку відкликано</string>
+    <string name="dict_source_get_diarization">Завантажити модель розділення спікерів</string>
 </resources>
