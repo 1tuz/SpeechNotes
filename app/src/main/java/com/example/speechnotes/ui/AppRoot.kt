@@ -23,6 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +56,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
         }
 
         val note = state.selectedNoteId?.let { id -> state.notes.firstOrNull { it.id == id } }
+        var translating by rememberSaveable { mutableStateOf(false) }
         val screen: String = when {
             state.audioImport != null -> "audio-import"
             state.imageImport != null -> "image-import"
@@ -59,6 +64,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
             state.aiReview != null && !state.aiReview.isSelection -> "ai"
             state.settingsPage != null -> "settings:${state.settingsPage.name}"
             note != null -> "note"
+            translating -> "translate"
             else -> "home"
         }
         BackHandler(enabled = state.settingsPage != null) {
@@ -219,34 +225,47 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
                                 snackbarHostState = snackbarHostState,
                             )
                         }
-                        key == "home" -> NotesHomeScreen(
-                            notes = state.notes,
-                            searchResults = state.searchResults,
-                            searchPreviews = state.searchPreviews,
-                            onSearchNotes = actions::searchNotes,
-                            searchFocusRequest = state.searchFocusRequest,
-                            onSearchFocusConsumed = actions::consumeSearchFocus,
-                            creationBehavior = state.creationBehavior,
-                            dictationAvailable = state.speechModelInstalled,
-                            importAvailable = true,
-                            missingModels = state.modelCards.filter { !it.optional && !it.installed }.map { it.title },
-                            allModelsMissing = state.modelCards.any { !it.optional } && state.modelCards.none { !it.optional && it.installed },
-                            modelsBusy = state.modelCards.any { !it.optional && (it.progress != null || it.checking) },
-                            onOpenSettings = { actions.openSettings(SettingsPage.Main) },
-                            onOpenModels = { actions.openSettings(SettingsPage.Models) },
-                            onStartDictation = actions::startDictation,
-                            onCreateNote = actions::createNote,
-                            onImportImage = actions::importImage,
-                            onImportAudio = actions::importAudio,
-                            onCaptureImage = actions::captureImage,
-                            onSelectNote = actions::selectNote,
-                            onPinNotes = actions::pinNotes,
-                            onShareNotes = actions::shareNotes,
-                            onCopyNotes = actions::copyNotes,
-                            onExportNotes = actions::exportNotes,
-                            onDeleteNotes = actions::deleteNotes,
-                            snackbarHostState = snackbarHostState,
+                        key == "translate" -> TranslationScreen(
+                            state = state,
+                            actions = actions,
+                            onClose = { translating = false },
                         )
+                        key == "home" -> HomeNavigation(
+                            onTranslate = { translating = true },
+                            onModels = { actions.openSettings(SettingsPage.Models) },
+                            onSettings = { actions.openSettings(SettingsPage.Main) },
+                        ) { openMenu ->
+                            NotesHomeScreen(
+                                onMenu = openMenu,
+                                onTranslate = { translating = true },
+                                notes = state.notes,
+                                searchResults = state.searchResults,
+                                searchPreviews = state.searchPreviews,
+                                onSearchNotes = actions::searchNotes,
+                                searchFocusRequest = state.searchFocusRequest,
+                                onSearchFocusConsumed = actions::consumeSearchFocus,
+                                creationBehavior = state.creationBehavior,
+                                dictationAvailable = state.speechModelInstalled,
+                                importAvailable = true,
+                                missingModels = state.modelCards.filter { !it.optional && !it.installed }.map { it.title },
+                                allModelsMissing = state.modelCards.any { !it.optional } && state.modelCards.none { !it.optional && it.installed },
+                                modelsBusy = state.modelCards.any { !it.optional && (it.progress != null || it.checking) },
+                                onOpenSettings = { actions.openSettings(SettingsPage.Main) },
+                                onOpenModels = { actions.openSettings(SettingsPage.Models) },
+                                onStartDictation = actions::startDictation,
+                                onCreateNote = actions::createNote,
+                                onImportImage = actions::importImage,
+                                onImportAudio = actions::importAudio,
+                                onCaptureImage = actions::captureImage,
+                                onSelectNote = actions::selectNote,
+                                onPinNotes = actions::pinNotes,
+                                onShareNotes = actions::shareNotes,
+                                onCopyNotes = actions::copyNotes,
+                                onExportNotes = actions::exportNotes,
+                                onDeleteNotes = actions::deleteNotes,
+                                snackbarHostState = snackbarHostState,
+                            )
+                        }
                     }
                 }
 
@@ -287,7 +306,7 @@ fun SpeechNotesApp(state: AppUiState, actions: AppActions) {
         }
 
         if (state.showModelOnboarding) ModelOnboardingDialog(
-            cards = state.modelCards.filterNot { it.optional },
+            cards = state.modelCards.filter { !it.optional || it.showInSetup },
             allModelsInstalled = state.modelCards.any { !it.optional } && state.modelCards.filterNot { it.optional }.all { it.installed },
             onDownloadAll = actions::downloadAllModels,
             onStart = actions::dismissModelOnboarding,

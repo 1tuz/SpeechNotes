@@ -8,6 +8,15 @@
 
 Нативная библиотека tinyasr входит в основной `arm64-v8a` APK; веса tinyasr и Silero VAD приложение загружает при первом запуске из закреплённого коммита. Распространение APK с tinyasr требует соблюдения GPL-3.0-or-later, в том числе предоставления соответствующего исходного кода приложения и текста лицензии. Нынешний репозиторий не объявляет отдельную лицензию для собственного кода приложения.
 
+## Перевод
+
+- Отдельный пакет SpeechNotes Translate включает [Wren-Translate-340M-12L](https://huggingface.co/ELEJOAI/Wren-Translate-340M-12L) от ELEJOAI на базе T5Gemma 2. Веса конвертированы в INT8, таблица BPE упакована для SpeechNotes. В ZIP сохранены `wren/LICENSE`, `LICENSE_NOTICE.md`, `NOTICE`, `NOTICE.txt` и `Gemma-Terms.md`. [Gemma Terms of Use](https://ai.google.dev/gemma/terms).
+- [CTranslate2](https://github.com/OpenNMT/CTranslate2) (MIT), spdlog (MIT), ruy (Apache-2.0) и cpuinfo (BSD) используются в libwren.so. Копии лицензий лежат в `assets/licenses/wren/` этой сборки.
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/7f6ead10de4fdc3ddd5028db4de6d1dd3d8694b2) статически связан с библиотекой mtllama. Текст лицензии MIT включён в APK в `assets/licenses/llama.cpp.txt`.
+- [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) загружается отдельно в [конвертации FP16 от mradermacher](https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF/tree/6b6982b3dedf8f2c44dd77459dac2b2c40d225b7).
+- [HY-MT1.5 1.8B Q4_K_M](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/tree/265b2e615a7dc9b06c435dc878829ad99a512ba2) загружается отдельно из репозитория Tencent. Обе модели проверяются по SHA-256.
+
 ## Локальные AI модели
 
 - [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B), [LiteRT вариант mixed48_h1024](https://huggingface.co/litert-community/Qwen3.5-0.8B): Apache-2.0. Приложение загружает файл из ревизии `7c656dc9e84b135df6b702e54fbe14a05c67abb8` с проверкой SHA-256.

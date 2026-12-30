@@ -68,6 +68,8 @@ internal fun NotesHomeScreen(
     missingModels: List<String>,
     allModelsMissing: Boolean,
     modelsBusy: Boolean,
+    onMenu: (() -> Unit)?,
+    onTranslate: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModels: () -> Unit,
     onStartDictation: () -> Unit,
@@ -126,6 +128,11 @@ internal fun NotesHomeScreen(
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onMenu != null) {
+                        IconButton(onClick = onMenu) {
+                            Icon(painterResource(R.drawable.ic_menu_24), stringResource(R.string.mt_menu))
+                        }
+                    }
                     val settingsDescription = stringResource(R.string.home_settings_cd)
                     Text("SpeechNotes", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     IconButton(
@@ -264,6 +271,7 @@ internal fun NotesHomeScreen(
             NoteCreationMenu(
                 onWrite = onCreateNote,
                 onRecord = onStartDictation,
+                onTranslate = onTranslate,
                 behavior = if (!dictationAvailable && creationBehavior == CreationBehavior.DICTATE) CreationBehavior.CHOOSE else creationBehavior,
                 recordAvailable = dictationAvailable,
                 importAvailable = importAvailable,

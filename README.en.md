@@ -44,7 +44,7 @@ An internet connection is needed to download models. Recognition and processing 
 
 ## Models
 
-Models are not bundled in the APK. They are downloaded as needed and verified with SHA-256. The full set requires about 700 MB plus temporary download space.
+Models are not bundled in the APK. They are downloaded as needed and verified with SHA-256. Dictation and transcription only require the 45 MB speech download. Translation is a separate 300 MB download with no GitHub sign-in.
 
 | Model | Purpose | Size | License |
 | --- | --- | ---: | --- |
@@ -53,6 +53,11 @@ Models are not bundled in the APK. They are downloaded as needed and verified wi
 | Qwen3.5-0.8B LiteRT | Text processing | 464 MiB | Apache-2.0 |
 | EmbeddingGemma 2 Text 270M | Semantic search | 165 MB | Apache-2.0 |
 | PP-OCRv5 | Image text recognition | ≈30 MB | See [notices](THIRD_PARTY_NOTICES.md) |
+| SpeechNotes Translate · Wren 340M INT8 | Optional translation | 300 MB download | [ELEJOAI](https://huggingface.co/ELEJOAI/Wren-Translate-340M-12L) |
+| Hy-MT3 1.8B FP16 | Offline translation | 3.59 GB | [Tencent](https://huggingface.co/tencent/Hy-MT3-1.8B/blob/main/LICENSE.txt) |
+| HY-MT1.5 1.8B Q4_K_M | Compact translation | 1.13 GB | [Tencent](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/main/License.txt) |
+
+Open **Translate** from the navigation drawer or **+**. Download speech recognition in **Local models**. For voice translation, tap **Download** next to [SpeechNotes Translate](docs/TRANSLATION.md) or download a HY-MT model. Dictation and audio transcription work without a translator. Listen translates in one direction. In Conversation, tap the microphone for the speaker’s language and pause before changing speakers. Save keeps both versions in one note. Playback requires an offline Android voice for the selected language.
 
 ## Build
 
@@ -61,6 +66,8 @@ You need JDK 17, Android SDK Platform 37.1, NDK 27.3.13750724, CMake and Rust wi
 ```bash
 rustup target add aarch64-linux-android
 ./native/telegram-tinyasr-probe/build-arm64.sh
+./native/llama-runtime/build-arm64.sh
+./native/wren/build-arm64.sh
 ./native/droidocr-ncnn/fetch-libs.sh
 ./gradlew assembleRelease
 ```

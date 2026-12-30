@@ -48,7 +48,27 @@ android {
         versionCode = 3
         versionName = "1.1"
     }
+    if (enableTinyAsr) {
+        val dir = rootProject.file("native/wren/.cache")
+        require(dir.resolve("jniLibs/arm64-v8a/libwren.so").isFile) {
+            "Run native/wren/build-arm64.sh to build the translation runtime"
+        }
+        sourceSets.getByName("main") {
+            // Only native code and its notices. Never add the weights directory as an asset root.
+            assets.srcDir(dir.resolve("runtime-assets"))
+            jniLibs.srcDir(dir.resolve("jniLibs"))
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
+    // Store compressed native libraries in the APK. Android extracts them at install time.
+    packaging.jniLibs.useLegacyPackaging = true
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
     defaultConfig {
         buildConfigField("boolean", "TINYASR_ENABLED", enableTinyAsr.toString())
         buildConfigField("boolean", "OCR_ENABLED", enableOcr.toString())

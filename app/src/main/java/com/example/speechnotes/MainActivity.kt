@@ -16,6 +16,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,6 +70,10 @@ import com.example.speechnotes.speech.languages.RecognitionLanguageSettings
 import com.example.speechnotes.speech.languages.RecognitionLanguages
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
 import com.example.speechnotes.speech.native.AiModelDownloadManager
+import com.example.speechnotes.speech.native.WrenPackage
+import com.example.speechnotes.speech.native.WrenInstallViewModel
+import com.example.speechnotes.speech.native.TranslationModel
+import com.example.speechnotes.speech.native.translationLabel
 import com.example.speechnotes.speech.native.AiModelDownloadManager.Model
 import com.example.speechnotes.speech.native.DictationRecoveryJournal
 import com.example.speechnotes.speech.native.DictationRecoverySnapshot
@@ -179,6 +184,9 @@ class MainActivity : ComponentActivity(), AppActions {
     private var diarizationDownloadError by mutableStateOf<String?>(null)
     private var modelDownloadProgress by mutableStateOf<Int?>(null)
     private var modelDownloadError by mutableStateOf<String?>(null)
+    private val wren by viewModels<WrenInstallViewModel>()
+    private val translators = listOf(Model.TRANSLATION, Model.TRANSLATION_COMPACT)
+    private var installedTranslators by mutableStateOf(emptySet<Model>())
     private var qwenInstalled by mutableStateOf(false)
     private var embeddingInstalled by mutableStateOf(false)
     private var speechModelBytes by mutableStateOf<Long?>(null)
@@ -397,6 +405,7 @@ class MainActivity : ComponentActivity(), AppActions {
         aiModelDownloadManager = AiModelDownloadManager(this)
         localAiRuntime = LocalAiRuntime(this)
         modelInstalled = modelDownloadManager.isInstalled()
+        installedTranslators = translators.filter(aiModelDownloadManager::isInstalled).toSet()
         qwenInstalled = aiModelDownloadManager.isInstalled(Model.QWEN_CORRECTION)
         embeddingInstalled = aiModelDownloadManager.isInstalled(Model.EMBEDDING_SEARCH)
         ocrInstalled = OcrModelKit.isInstalled(aiModelDownloadManager)
@@ -585,6 +594,7 @@ class MainActivity : ComponentActivity(), AppActions {
         speechModelInstalled = modelInstalled && TinyAsrEngine.isAvailable(),
         ocrModelInstalled = ocrInstalled && OcrModelKit.isSupported(),
         aiModelInstalled = qwenInstalled,
+        translators = TranslationModel.available(wren.installed, installedTranslators),
         showModelOnboarding = showModelOnboarding,
         themeMode = currentThemeMode,
         palette = themePalette,
@@ -2153,6 +2163,13 @@ class MainActivity : ComponentActivity(), AppActions {
         return true
     }
 
+    override fun saveTranslation(text: String): Boolean {
+        saveSharedTextNote(text, getString(R.string.mt_title))
+        if (selectedId == null) return false
+        postMessage(getString(R.string.note_saved_snackbar))
+        return true
+    }
+
     private fun saveSharedTextNote(sharedText: String, subject: String) {
         val text = sharedText.trim()
         if (text.isBlank()) return
@@ -2213,12 +2230,11 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     override fun dismissModelOnboarding() {
-        if (!allModelsInstalled()) return
+        if (!modelInstalled) return
         showModelOnboarding = false
         appPreferences.edit().putBoolean("model_onboarding_seen", true).apply()
     }
 
-    private fun allModelsInstalled() = modelInstalled && qwenInstalled && embeddingInstalled && ocrInstalled
 
     override fun searchNotes(query: String, semantic: Boolean) {
         val generation = ++searchGeneration
@@ -2314,7 +2330,22 @@ class MainActivity : ComponentActivity(), AppActions {
             expectedSizeBytes = modelDownloadManager.expectedSizeBytes(),
             effectWhenRemoved = getString(R.string.delete_warning_speech),
         ),
-    ) + listOf(
+    ) + listOfNotNull(
+        if (BuildConfig.TINYASR_ENABLED) ModelCardUi(
+            title = getString(R.string.mt_optional),
+            category = TranslationModel.WREN.label,
+            icon = R.drawable.ic_translate_24,
+            installed = wren.installed,
+            installedSizeBytes = WrenPackage.installedBytes.takeIf { wren.installed },
+            expectedSizeBytes = WrenPackage.DOWNLOAD_BYTES,
+            progress = wren.progress,
+            error = if (wren.failed) getString(R.string.mt_download_failed) else null,
+            optional = true,
+            onDownload = wren::download,
+            showInSetup = true,
+            onDelete = wren::delete,
+            effectWhenRemoved = getString(R.string.mt_remove),
+        ) else null,
         ModelCardUi(
             title = getString(R.string.diarization_title),
             installed = diarizationInstalled,
@@ -2332,6 +2363,23 @@ class MainActivity : ComponentActivity(), AppActions {
             optional = true,
             effectWhenRemoved = getString(R.string.diarization_delete_warning),
         ),
+        *translators.map { model ->
+            ModelCardUi(
+                title = getString(if (model == Model.TRANSLATION) R.string.mt_full else R.string.mt_lite),
+                installed = model in installedTranslators,
+                progress = aiProgress[model],
+                error = aiErrors[model],
+                category = model.translationLabel(),
+                icon = R.drawable.ic_translate_24,
+                installedSizeBytes = model.sizeBytes.takeIf { model in installedTranslators },
+                onDownload = { downloadAiModel(model) },
+                onDelete = { deleteAiModel(model) },
+                expectedSizeBytes = model.sizeBytes,
+                checking = model in recoveringModels,
+                optional = true,
+                effectWhenRemoved = getString(R.string.mt_remove),
+            )
+        }.toTypedArray(),
         ModelCardUi(
             title = getString(R.string.delete_title_ai),
             installed = qwenInstalled,
@@ -2377,6 +2425,7 @@ class MainActivity : ComponentActivity(), AppActions {
                     // The only way a complete-looking file is rejected is a checksum mismatch.
                     if (!recovered) aiErrors = aiErrors + (model to getString(R.string.models_corrupted))
                     when (model) {
+                        in translators -> if (recovered) installedTranslators += model
                         Model.QWEN_CORRECTION -> qwenInstalled = recovered
                         Model.EMBEDDING_SEARCH -> embeddingInstalled = recovered
                         else -> ocrInstalled = OcrModelKit.isInstalled(aiModelDownloadManager)
@@ -2479,6 +2528,7 @@ class MainActivity : ComponentActivity(), AppActions {
             aiProgress = aiProgress - model
             result.onSuccess {
                 when (model) {
+                    in translators -> installedTranslators += model
                     Model.QWEN_CORRECTION -> qwenInstalled = true
                     Model.EMBEDDING_SEARCH -> embeddingInstalled = true
                     else -> {
@@ -2512,8 +2562,13 @@ class MainActivity : ComponentActivity(), AppActions {
     private fun deleteAiModel(model: Model) {
         if (aiProgress.isNotEmpty() || recoveringModels.isNotEmpty()) return
         val deleted = aiModelDownloadManager.delete(model)
-        if (deleted) resetAiRuntime()
-        if (model == Model.QWEN_CORRECTION) qwenInstalled = !deleted else embeddingInstalled = !deleted
+        if (deleted && model !in translators) resetAiRuntime()
+        when (model) {
+            in translators -> if (deleted) installedTranslators -= model
+            Model.QWEN_CORRECTION -> qwenInstalled = !deleted
+            Model.EMBEDDING_SEARCH -> embeddingInstalled = !deleted
+            else -> error("Use the OCR kit to delete OCR files")
+        }
         if (deleted) refreshInstalledModelSizes()
         if (!deleted) aiErrors = aiErrors + (model to getString(R.string.models_delete_failed))
     }

@@ -466,9 +466,9 @@
     <string name="onboarding_title_installed">Models installed</string>
     <string name="onboarding_title_download">Download the models</string>
     <string name="onboarding_subtitle_ready">Dictation, text improvement and semantic search are ready to work offline.</string>
-    <string name="onboarding_subtitle_offline">The models run fully on the device. Notes, the editor and plain search work without them.</string>
+    <string name="onboarding_subtitle_offline">Speech recognition is enough for dictation and transcription. Translation is a separate download.</string>
     <string name="onboarding_action_start">Get started</string>
-    <string name="onboarding_action_download_all">Download all · %1$s</string>
+    <string name="onboarding_action_download_all">Download core models · %1$s</string>
     <string name="search_semantic_snackbar">Results are ordered by meaning — the semantic search model is active</string>
     <string name="search_semantic_failed">Semantic search is unavailable: %1$s. Text matches are shown.</string>
     <string name="storage_error_details">%1$s
@@ -478,4 +478,31 @@ Changes are temporarily locked to protect the original data.</string>
         <item quantity="one">Selected: %d note</item>
         <item quantity="other">Selected: %d notes</item>
     </plurals>
+    <string name="mt_title">Translate</string>
+    <string name="mt_listen">Listen</string>
+    <string name="mt_dialog">Conversation</string>
+    <string name="mt_optional">Translation · optional</string>
+    <string name="mt_speech_only">Download speech recognition</string>
+    <string name="mt_setup">Tap Download to install automatically. For personal, non-commercial evaluation under the Wren and Gemma terms (§ 3.2).</string>
+    <string name="mt_download_failed">Could not install translation. Check your connection and free space.</string>
+    <string name="mt_installing">Installing… %1$d%%</string>
+    <string name="mt_full">Full precision translation</string>
+    <string name="mt_lite">Compact translator</string>
+    <string name="mt_remove">To translate, use another model or download this one again.</string>
+    <string name="mt_need_asr">Download the speech recognition model for voice translation. The translator is already installed.</string>
+    <string name="mt_need">Voice translation requires speech recognition and one translation model. SpeechNotes Translate is a separate 300 MB download.</string>
+    <string name="mt_swap">Swap languages</string>
+    <string name="mt_rotate">Rotate the other speaker’s panel</string>
+    <string name="mt_speak">Read aloud</string>
+    <string name="mt_voice">No offline voice available for this language</string>
+    <string name="mt_failed">Translation failed. Check the model and available memory.</string>
+    <string name="mt_error">Could not recognize speech</string>
+    <string name="mt_talk">Tap the microphone and speak</string>
+    <string name="mt_listening">Listening…</string>
+    <string name="mt_waiting">Translation will appear here</string>
+    <string name="mt_busy">Translating…</string>
+    <string name="mt_history">Conversation history</string>
+    <string name="mt_leave">Close without saving the translation?</string>
+    <string name="mt_notes">Notes</string>
+    <string name="mt_menu">Menu</string>
 </resources>

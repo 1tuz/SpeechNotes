@@ -1,0 +1,13 @@
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms.
+
+SpeechNotes Translate INT8 is an unofficial conversion of ELEJOAI Wren-Translate-340M-12L
+https://huggingface.co/ELEJOAI/Wren-Translate-340M-12L/tree/7b4224ce9df6d322e1a82018ba0987e0e9876e82
+Modified by the SpeechNotes project for personal, non-commercial evaluation.
+model.bin and config.json were converted to CTranslate2 INT8 from the FP32 checkpoint.
+shared_vocabulary.json and merges.bin were exported from the original tokenizer.
+No additional training was performed.
+
+Use and redistribution are subject to the included Wren LICENSE, NOTICE and Gemma-Terms.md.
+As a condition of using or redistributing this package, you must comply with section 3.2
+of the Gemma Terms of Use, including https://gemma.ai/resources/prohibited_use_policy/.
+Commercial use requires a separate license from ELEJOAI.

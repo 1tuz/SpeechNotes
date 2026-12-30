@@ -44,7 +44,7 @@ SpeechNotes — приложение для Android, которое превра
 
 ## Модели
 
-Модели не входят в APK и загружаются по мере необходимости с проверкой SHA-256. Для полного набора требуется около 700 МБ и дополнительное место во время загрузки.
+Модели не входят в APK и загружаются по мере необходимости с проверкой SHA-256. Для диктовки и расшифровки достаточно скачать распознавание речи (45 МБ). Перевод устанавливается отдельно по кнопке «Скачать» (300 МБ), без входа в GitHub.
 
 | Модель | Назначение | Размер | Лицензия |
 | --- | --- | ---: | --- |
@@ -53,6 +53,13 @@ SpeechNotes — приложение для Android, которое превра
 | Qwen3.5-0.8B LiteRT | Обработка текста | 464 MiB | Apache-2.0 |
 | EmbeddingGemma 2 Text 270M | Семантический поиск | 165 МБ | Apache-2.0 |
 | PP-OCRv5 | Распознавание изображений | ≈30 МБ | См. [уведомления](THIRD_PARTY_NOTICES.md) |
+| SpeechNotes Translate · Wren 340M INT8 | Перевод по выбору | 300 МБ для загрузки | [ELEJOAI](https://huggingface.co/ELEJOAI/Wren-Translate-340M-12L) |
+| Hy-MT3 1.8B FP16 | Локальный перевод | 3,59 ГБ | [Tencent](https://huggingface.co/tencent/Hy-MT3-1.8B/blob/main/LICENSE.txt) |
+| HY-MT1.5 1.8B Q4_K_M | Компактный переводчик | 1,13 ГБ | [Tencent](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/main/License.txt) |
+
+Откройте «Перевод» через боковое меню или «+». В «Локальных моделях» скачайте распознавание речи. Для перевода нажмите «Скачать» рядом с [SpeechNotes Translate](docs/TRANSLATION.md) или скачайте одну из моделей HY-MT. Для диктовки и расшифровки переводчик не требуется. В режиме «Слушать» перевод идёт в одну сторону. В «Диалоге» нажмите микрофон рядом с языком говорящего. Перед сменой собеседника нажмите паузу. В заметку попадут оригиналы и переводы всех реплик. Для озвучивания нужен офлайн-голос Android для выбранного языка.
+
+[Сравнение Wren и HY-MT на фрагментах речи](docs/TRANSLATION.md)
 
 ## Сборка
 
@@ -61,6 +68,8 @@ SpeechNotes — приложение для Android, которое превра
 ```bash
 rustup target add aarch64-linux-android
 ./native/telegram-tinyasr-probe/build-arm64.sh
+./native/llama-runtime/build-arm64.sh
+./native/wren/build-arm64.sh
 ./native/droidocr-ncnn/fetch-libs.sh
 ./gradlew assembleRelease
 ```

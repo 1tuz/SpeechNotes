@@ -48,6 +48,8 @@ class TinyAsrEngine(
     private val lowCpu: Boolean = true,
     /** Applied to every finalized segment before it is journaled; see [updateCorrectionRules]. */
     correctionRules: List<DictionaryRule> = emptyList(),
+    // Interpreter turns must never replace or resume the user's dictation draft.
+    private val journalDictation: Boolean = true,
 ) {
     /** Capture PCM only for the optional local speaker feature. Read on the next start. */
     @Volatile var archiveAudio: Boolean = false
@@ -287,15 +289,18 @@ class TinyAsrEngine(
         try {
             if (!isCurrent(runId)) return
 
-            val (recovery, journalRunId) = recoveryJournal.beginRun()
-            activeSessionId = recovery.noteId
-            if (archiveAudio) {
-                archive = runCatching {
-                    PcmAudioArchive(appContext.filesDir).apply { open(recovery.noteId.toString(), journalRunId) }
-                }.onFailure { Log.w(logTag, "Could not open optional audio archive", it) }.getOrNull()
-                archiveNoteId = recovery.noteId
+            if (journalDictation) {
+                val (recovery, journalRunId) = recoveryJournal.beginRun()
+                activeSessionId = recovery.noteId
+                if (archiveAudio) {
+                    archive = runCatching {
+                        PcmAudioArchive(appContext.filesDir).apply { open(recovery.noteId.toString(), journalRunId) }
+                    }.onFailure { Log.w(logTag, "Could not open optional audio archive", it) }.getOrNull()
+                    archiveNoteId = recovery.noteId
+                }
+                activeJournalRunId = journalRunId
+                post(runId) { listener.onDictationSessionReady(recovery) }
             }
-            activeJournalRunId = journalRunId
             finalizedEventSequence = 0L
             lastWordEndSeconds = null
             languageTracker.reset()
@@ -303,7 +308,6 @@ class TinyAsrEngine(
             lastParseHadCommit = false
             asrAudioTimeline.reset()
             lidAvailable = false
-            post(runId) { listener.onDictationSessionReady(recovery) }
             if (!isCurrent(runId)) return
             val asrFile = modelDownloadManager.asrFile()
             val vadFile = modelDownloadManager.vadFile()
@@ -636,9 +640,6 @@ class TinyAsrEngine(
     }
 
     private fun persistCommit(runId: Long, words: TimedWordText) {
-        val noteId = activeSessionId ?: throw IllegalStateException("Dictation journal session is not ready.")
-        val journalRunId = activeJournalRunId ?: throw IllegalStateException("Dictation journal run is not ready.")
-        val eventId = journalRunId + ":commit:" + finalizedEventSequence++
         // Corrected and split into paragraphs before it is journaled, so a recovered dictation
         // reads exactly like the one the user watched.
         val text = RecognitionCorrector.apply(
@@ -646,6 +647,13 @@ class TinyAsrEngine(
             correctionRules,
         )
         lastWordEndSeconds = words.endSeconds ?: lastWordEndSeconds
+        if (!journalDictation) {
+            postCommitted { listener.onFinalResult(text) }
+            return
+        }
+        val noteId = activeSessionId ?: throw IllegalStateException("Dictation journal session is not ready.")
+        val journalRunId = activeJournalRunId ?: throw IllegalStateException("Dictation journal run is not ready.")
+        val eventId = journalRunId + ":commit:" + finalizedEventSequence++
         try {
             recoveryJournal.appendCommit(
                 noteId = noteId,
@@ -665,10 +673,14 @@ class TinyAsrEngine(
     }
 
     private fun persistReplacement(runId: Long, words: TimedWordText) {
+        val text = RecognitionCorrector.apply(words.text, correctionRules)
+        if (!journalDictation) {
+            postCommitted { listener.onReplaceResult(text) }
+            return
+        }
         val noteId = activeSessionId ?: throw IllegalStateException("Dictation journal session is not ready.")
         val journalRunId = activeJournalRunId ?: throw IllegalStateException("Dictation journal run is not ready.")
         val eventId = journalRunId + ":replace"
-        val text = RecognitionCorrector.apply(words.text, correctionRules)
         try {
             val snapshot = recoveryJournal.replaceRun(
                 noteId = noteId,

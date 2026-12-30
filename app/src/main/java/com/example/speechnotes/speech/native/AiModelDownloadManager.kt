@@ -29,6 +29,20 @@ class AiModelDownloadManager(context: Context) {
         internal val sizeBytes: Long,
         val expectedSizeLabel: String,
     ) {
+        TRANSLATION_COMPACT(
+            "HY-MT1.5-1.8B-Q4_K_M.gguf",
+            "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/265b2e615a7dc9b06c435dc878829ad99a512ba2/HY-MT1.5-1.8B-Q4_K_M.gguf",
+            "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7",
+            1_133_080_512L,
+            "1.13 GB",
+        ),
+        TRANSLATION(
+            "Hy-MT3-1.8B.f16.gguf",
+            "https://huggingface.co/mradermacher/Hy-MT3-1.8B-GGUF/resolve/6b6982b3dedf8f2c44dd77459dac2b2c40d225b7/Hy-MT3-1.8B.f16.gguf",
+            "0b8788407658364062891000ed7e57f6918384a3bf79abf1ecd90d55f077f84a",
+            3_587_535_424L,
+            "3.59 GB",
+        ),
         QWEN_CORRECTION(
             "Qwen3.5-0.8B_mixed48_h1024.litertlm",
             "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/7c656dc9e84b135df6b702e54fbe14a05c67abb8/Qwen3.5-0.8B_mixed48_h1024.litertlm",

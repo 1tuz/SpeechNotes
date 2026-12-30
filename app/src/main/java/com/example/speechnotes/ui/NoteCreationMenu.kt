@@ -57,6 +57,7 @@ internal fun CreationBehavior.label(): String = when (this) {
 internal fun NoteCreationMenu(
     onWrite: () -> Unit,
     onRecord: () -> Unit,
+    onTranslate: () -> Unit,
     modifier: Modifier = Modifier,
     behavior: CreationBehavior = CreationBehavior.CHOOSE,
     recordAvailable: Boolean = true,
@@ -136,6 +137,13 @@ internal fun NoteCreationMenu(
                 }
             },
         ) {
+            FloatingActionButtonMenuItem(
+                onClick = { expanded = false; onTranslate() },
+                text = { Text(stringResource(R.string.mt_title)) },
+                icon = { Icon(painterResource(R.drawable.ic_translate_24), contentDescription = null) },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
             if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportAudio() }, text = { Text(stringResource(R.string.creation_menu_audio)) }, icon = { Icon(painterResource(R.drawable.ic_audio_file_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
             if (importAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onImportImage() }, text = { Text(stringResource(R.string.creation_menu_image)) }, icon = { Icon(painterResource(R.drawable.ic_document_scanner_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)
             if (captureAvailable) FloatingActionButtonMenuItem(onClick = { expanded = false; onCapture() }, text = { Text(stringResource(R.string.creation_menu_camera)) }, icon = { Icon(painterResource(R.drawable.ic_photo_camera_24), contentDescription = null, modifier = Modifier.size(24.dp)) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)

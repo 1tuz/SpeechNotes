@@ -23,6 +23,7 @@ data class ModelCardUi(
     val queued: Boolean = false,
     /** Optional packages remain available in settings without blocking first-run setup. */
     val optional: Boolean = false,
+    val showInSetup: Boolean = false,
 )
 
 /** Pages of the settings stack; [Main] is the entry point. */

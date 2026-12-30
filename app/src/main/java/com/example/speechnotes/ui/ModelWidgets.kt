@@ -130,7 +130,8 @@ internal fun ModelOnboardingDialog(
     onDynamicColorChange: (Boolean) -> Unit,
 ) {
     val busy = cards.any { it.progress != null || it.checking }
-    val totalBytes = cards.sumOf { it.expectedSizeBytes ?: it.installedSizeBytes ?: 0L }
+    val speech = cards.first()
+    val totalBytes = cards.filter { !it.optional && !it.installed }.sumOf { it.expectedSizeBytes ?: 0L }
     AlertDialog(
         onDismissRequest = {},
         title = { Text(if (allModelsInstalled) stringResource(R.string.onboarding_title_installed) else stringResource(R.string.onboarding_title_download)) },
@@ -145,7 +146,15 @@ internal fun ModelOnboardingDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                cards.forEach { ModelOnboardingRow(it, enabled = !busy) }
+                cards.forEach { card ->
+                    ModelOnboardingRow(card, enabled = !busy)
+                    ModelSetupHint(card)
+                }
+                if (!allModelsInstalled) {
+                    TextButton(onClick = onDownloadAll, enabled = !busy) {
+                        Text(stringResource(R.string.onboarding_action_download_all, formatModelBytes(totalBytes)))
+                    }
+                }
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Text(stringResource(R.string.settings_section_appearance), style = MaterialTheme.typography.titleSmall)
                 ThemeModeControls(themeMode, onThemeModeChange)
@@ -161,14 +170,22 @@ internal fun ModelOnboardingDialog(
             }
         },
         confirmButton = {
-            if (allModelsInstalled) Button(onClick = onStart) { Text(stringResource(R.string.onboarding_action_start)) }
-            else Button(onClick = onDownloadAll, enabled = !busy) {
-                Text(if (busy) stringResource(R.string.home_models_downloading) else stringResource(R.string.onboarding_action_download_all, formatModelBytes(totalBytes)))
+            if (speech.installed) Button(onClick = onStart, enabled = !busy) { Text(stringResource(R.string.onboarding_action_start)) }
+            else Button(onClick = speech.onDownload, enabled = !busy) {
+                Text(if (busy) stringResource(R.string.home_models_downloading) else stringResource(R.string.mt_speech_only))
             }
         },
         dismissButton = { TextButton(onClick = onSkip, enabled = !busy) { Text(stringResource(R.string.common_later)) } },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     )
+}
+
+@Composable
+internal fun ModelSetupHint(card: ModelCardUi) {
+    if (!card.showInSetup) return
+    if (card.installed || card.progress != null) return
+    Text(stringResource(R.string.mt_setup), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** One model in the onboarding dialog: what it costs and exactly where its installation stands. */
@@ -182,6 +199,7 @@ private fun ModelOnboardingRow(card: ModelCardUi, enabled: Boolean) {
             val statusText = when {
                 card.installed -> stringResource(R.string.models_status_installed)
                 card.checking -> stringResource(R.string.models_status_checking)
+                card.progress != null && card.showInSetup -> stringResource(R.string.mt_installing, card.progress)
                 card.progress != null -> if (card.progress >= 99) stringResource(R.string.models_status_checking) else stringResource(R.string.models_status_downloading, card.progress)
                 card.queued -> stringResource(R.string.models_status_queued)
                 card.error != null -> card.error

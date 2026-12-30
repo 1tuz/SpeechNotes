@@ -687,6 +687,7 @@ private fun ModelCard(card: ModelCardUi, busy: Boolean) {
             }
         }
         ModelCardStatus(card)
+        ModelSetupHint(card)
     }
     if (confirmDelete) {
         AlertDialog(
@@ -726,7 +727,7 @@ private fun ModelCardStatus(card: ModelCardUi) {
         }
         card.progress != null -> {
             Text(
-                stringResource(R.string.models_status_downloading, card.progress),
+                stringResource(if (card.showInSetup) R.string.mt_installing else R.string.models_status_downloading, card.progress),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

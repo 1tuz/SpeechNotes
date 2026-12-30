@@ -466,9 +466,9 @@
     <string name="onboarding_title_installed">Модели установлены</string>
     <string name="onboarding_title_download">Загрузите модели</string>
     <string name="onboarding_subtitle_ready">Диктовка, улучшение текста и поиск по смыслу готовы к работе без интернета.</string>
-    <string name="onboarding_subtitle_offline">Модели работают только на устройстве. Заметки, редактор и обычный поиск доступны и без них.</string>
+    <string name="onboarding_subtitle_offline">Для диктовки и расшифровки достаточно распознавания речи. Перевод устанавливается отдельно.</string>
     <string name="onboarding_action_start">Начать</string>
-    <string name="onboarding_action_download_all">Скачать все · %1$s</string>
+    <string name="onboarding_action_download_all">Скачать основной набор · %1$s</string>
     <string name="search_semantic_snackbar">Совпадения упорядочены по смыслу — работает модель «Поиск по смыслу»</string>
     <string name="search_semantic_failed">Семантический поиск недоступен: %1$s. Показаны текстовые совпадения.</string>
     <string name="storage_error_details">%1$s
@@ -480,4 +480,31 @@
         <item quantity="many">Выбрано: %d заметок</item>
         <item quantity="other">Выбрано: %d заметок</item>
     </plurals>
+    <string name="mt_title">Перевод</string>
+    <string name="mt_listen">Слушать</string>
+    <string name="mt_dialog">Диалог</string>
+    <string name="mt_optional">Перевод · дополнительно</string>
+    <string name="mt_speech_only">Скачать распознавание</string>
+    <string name="mt_setup">Модель скачается и установится автоматически после нажатия «Скачать». Для личного некоммерческого тестирования по условиям Wren и Gemma (§ 3.2).</string>
+    <string name="mt_download_failed">Не удалось установить переводчик. Проверьте подключение и свободное место.</string>
+    <string name="mt_installing">Установка… %1$d %%</string>
+    <string name="mt_full">Перевод в полном качестве</string>
+    <string name="mt_lite">Компактный переводчик</string>
+    <string name="mt_remove">Для перевода потребуется другая модель или повторная загрузка.</string>
+    <string name="mt_need_asr">Для голосового перевода скачайте модель распознавания речи. Переводчик уже установлен.</string>
+    <string name="mt_need">Для голосового перевода нужны распознавание речи и одна модель перевода. SpeechNotes Translate скачивается отдельно (300 МБ).</string>
+    <string name="mt_swap">Поменять языки местами</string>
+    <string name="mt_rotate">Развернуть экран собеседника</string>
+    <string name="mt_speak">Озвучить</string>
+    <string name="mt_voice">Для этого языка нет доступного офлайн-голоса</string>
+    <string name="mt_failed">Не удалось перевести. Проверьте модель и свободную память.</string>
+    <string name="mt_error">Не удалось распознать речь</string>
+    <string name="mt_talk">Нажмите на микрофон и говорите</string>
+    <string name="mt_listening">Слушаю…</string>
+    <string name="mt_waiting">Здесь появится перевод</string>
+    <string name="mt_busy">Перевожу…</string>
+    <string name="mt_history">История диалога</string>
+    <string name="mt_leave">Закрыть перевод без сохранения?</string>
+    <string name="mt_notes">Заметки</string>
+    <string name="mt_menu">Меню</string>
 </resources>

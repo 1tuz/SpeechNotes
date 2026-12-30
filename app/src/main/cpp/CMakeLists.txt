@@ -62,3 +62,18 @@ if(DEFINED OCR_NCNN_DIR)
         -fopenmp -static-openmp
         android log jnigraphics m dl)
 endif()
+
+if(DEFINED TINYASR_STATIC_LIBRARY)
+    set(MT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native/llama-runtime/.cache")
+    if(NOT EXISTS "${MT_ROOT}/lib/libllama.a")
+        message(FATAL_ERROR "Run native/llama-runtime/build-arm64.sh first")
+    endif()
+    add_library(mtllama SHARED translation.cpp)
+    target_include_directories(mtllama PRIVATE "${MT_ROOT}/include")
+    target_link_libraries(mtllama PRIVATE
+        "${MT_ROOT}/lib/libllama.a"
+        "${MT_ROOT}/lib/libggml.a"
+        "${MT_ROOT}/lib/libggml-cpu.a"
+        "${MT_ROOT}/lib/libggml-base.a"
+        android log dl)
+endif()

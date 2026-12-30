@@ -13,6 +13,7 @@ import com.example.speechnotes.speech.WaveformMeter
 import com.example.speechnotes.speech.dictionary.DictionaryRule
 import com.example.speechnotes.speech.languages.LanguageSelection
 import com.example.speechnotes.speech.languages.SpeechLanguageStatus
+import com.example.speechnotes.speech.native.TranslationModel
 import com.example.speechnotes.speech.native.DictationRecoverySnapshot
 import com.example.speechnotes.speech.diarization.SpeakerTranscript
 import com.example.speechnotes.speech.diarization.SpeakerTurn
@@ -128,6 +129,7 @@ data class AppUiState(
     val supportedLanguages: List<String> = emptyList(),
     val modelCards: List<ModelCardUi> = emptyList(),
     val speechModelInstalled: Boolean = false,
+    val translators: List<TranslationModel> = emptyList(),
     val aiModelInstalled: Boolean = false,
     val diarizationInstalled: Boolean = false,
     val diarizationDownloadProgress: Int? = null,
@@ -161,6 +163,7 @@ interface AppActions {
     // Home
     fun selectNote(id: Long)
     fun createNote()
+    fun saveTranslation(text: String): Boolean
     fun startDictation()
     fun importImage()
     fun chooseImageFromGallery()
