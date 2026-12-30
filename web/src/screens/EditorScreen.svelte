@@ -8,6 +8,7 @@
   import MarkdownEditor from '../markdown/MarkdownEditor.svelte';
   import AudioPlayer from '../components/AudioPlayer.svelte';
   import AiPanel from '../components/AiPanel.svelte';
+  import TranslatePanel from '../translation/TranslatePanel.svelte';
   import { actions, type EditorAction } from '../markdown/commands';
   import { attachments } from '../attachments';
   import type { Note } from '../notes';
@@ -41,6 +42,8 @@
   let editorRef = $state.raw<MarkdownEditor>();
   let hasSelection = $state(false);
   let editorMenu = $state(false);
+  let translateOpen = $state(false);
+  let translateSource = $state('');
   let linkMenu = $state(false);
   let linkHref = $state('');
   let titleInput = $state<HTMLTextAreaElement>();
@@ -146,12 +149,19 @@
       else onError(reason instanceof Error ? reason.message : 'Не удалось распознать аудио.');
     } finally { transcribing = false; transcriptionAbort = undefined; onBusyChange(-1); }
   }
-  function insertResult(result: string) {
+  function appendText(result: string) {
     if (!result) return;
     const markdown = editorRef?.markdown() ?? note.text;
     const next = [markdown.trimEnd(), result].filter(Boolean).join('\n\n');
-    if (editorRef) editorRef.replaceText(next);
-    else onUpdate('text', next);
+    // Explicit insertion must survive a reload before the editor's debounced notification.
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = undefined;
+    pendingMarkdown = null;
+    editorRef?.replaceText(next);
+    onUpdate('text', next);
+  }
+  function insertResult(result: string) {
+    appendText(result);
     ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = ''; speakerWords = [];
   }
   function resetPanels() {
@@ -160,7 +170,7 @@
     transcriptionAbort?.abort();
     transcriptionAbort = undefined;
     ocrResult = ''; ocrStatus = ''; transcriptionResult = ''; transcriptionStatus = ''; speakerWords = []; diarization = false;
-    hasSelection = false; editorMenu = false; linkMenu = false;
+    hasSelection = false; editorMenu = false; linkMenu = false; translateOpen = false;
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = undefined; }
     pendingMarkdown = null;
     void editorRef?.replaceText(note.text);
@@ -179,7 +189,7 @@
   <button class="icon" aria-label="Экспортировать" title="Экспортировать" onclick={() => { flushPending(); onExport(); }}><Icon name="download" /></button>
   <div class="editor-menu">
     <button class="icon" aria-label="Действия с заметкой" aria-expanded={editorMenu} onclick={() => editorMenu = !editorMenu}><Icon name="more_vert" /></button>
-    {#if editorMenu}<div class="popup"><button onclick={() => { editorMenu = false; onRemove(); }}>Удалить</button></div>{/if}
+    {#if editorMenu}<div class="popup"><button onclick={() => { editorMenu = false; translateSource = editorRef?.markdown() ?? pendingMarkdown ?? note.text; translateOpen = true; }}>Перевести</button><button onclick={() => { editorMenu = false; onRemove(); }}>Удалить</button></div>{/if}
   </div>
 </header>
 <div class="editor">
@@ -207,6 +217,7 @@
   <div class="editor-ai">
     <AiPanel text={pendingMarkdown ?? note.text} onApplyText={applyAiText} onApplyTitle={applyAiTitle} onError={onError} {onBusyChange} />
   </div>
+  {#if translateOpen}<TranslatePanel initialText={translateSource} onInsert={appendText} onClose={() => translateOpen = false} {onBusyChange} />{/if}
   <textarea class="title" bind:this={titleInput} rows="1" aria-label="Название заметки" placeholder="Название заметки" value={note.title} oninput={(e) => changeTitle(e.currentTarget.value)}></textarea>
   {#if attachmentUrl}
     {#if isImage()}<img class="attachment-image" src={attachmentUrl} alt={note.attachment?.name || 'Изображение'} />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { termsUrl } from '../translation/package';
   import Icon from '../Icon.svelte';
   import icons from '../icons.json';
   import { modelCards, downloadModel, deleteModel, formatBytes, type ModelCard } from '../models/registry';
@@ -49,7 +50,9 @@
     } catch {
       failed = card.id;
       await refresh();
-      error = 'Не удалось скачать модель: проверьте подключение и повторите попытку.';
+      error = card.id === 'translation'
+        ? 'Не удалось установить перевод. Проверьте подключение и свободное место.'
+        : 'Не удалось скачать модель: проверьте подключение и повторите попытку.';
     } finally {
       const next = new Set(downloading);
       next.delete(card.id);
@@ -104,7 +107,7 @@
     </div>
   {/if}
   {#each cards as card (card.id)}
-    <div class="settings-card model-card">
+    <div class="settings-card model-card" data-model={card.id}>
       <div class="model-card-head">
         <span class="model-icon" style:background={`color-mix(in srgb, var(--models-${card.id}) 14%, transparent)`}><Icon name={card.icon as IconName} /></span>
         <div class="model-card-title">
@@ -119,6 +122,12 @@
           <button class="ai-apply model-download" disabled={deleting.has(card.id)} onclick={() => download(card)}>Скачать</button>
         {/if}
       </div>
+      {#if card.id === 'translation' && !card.installed && !busy(card.id)}
+        <div class="package-actions">
+          Для личного некоммерческого тестирования.
+          <a href={termsUrl} target="_blank" rel="noreferrer">Условия Wren и Gemma (§ 3.2)</a>
+        </div>
+      {/if}
       <div class="model-status">
         {#if downloading.has(card.id)}
           <div class="model-download-state" role="status" aria-label="Скачивание {card.title}">
@@ -157,3 +166,8 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .package-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; }
+  .package-actions a { cursor: pointer; color: var(--primary); padding: 8px 0; font-weight: 500; }
+</style>

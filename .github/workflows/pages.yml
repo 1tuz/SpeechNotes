@@ -36,6 +36,15 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      # Release redirects do not permit cross-origin reads. Serve the verified
+      # asset alongside the app, after Vite generates the offline cache manifest.
+      - name: Stage optional translation package
+        if: github.event_name != 'pull_request'
+        run: |
+          file=SpeechNotes-Translate-INT8-v1.zip
+          mkdir -p dist/models
+          curl -fsSL --retry 3 "https://github.com/1tuz/SpeechNotes/releases/download/translate-int8-v1/$file" -o "dist/models/$file"
+          echo "be792f719b97b5789d6ddd0e41e822ff2df968b7315ef9dd51ba988a12c4ae1a  dist/models/$file" | sha256sum -c -
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:

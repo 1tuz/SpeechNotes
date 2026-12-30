@@ -1,6 +1,8 @@
 // Реестр локальных моделей веб-версии (статусы, размеры, скачивание, удаление).
 // Весовое хранение: TinyASR/VAD/LID, OCR и диаризация — в db.models + attachments
 // (OPFS), Gemma — в Cache API Transformers.js (одна копия, без дублей).
+import { WrenClient } from '../translation/client';
+import { installedBytes, downloadBytes, packageUrl } from '../translation/package';
 import { db } from '../db';
 import { attachments } from '../attachments';
 import { models as asrModels, modelFile, resetFileRuntime } from '../transcription';
@@ -9,7 +11,7 @@ import { DIARIZATION_MODELS } from '../diarization/models';
 import { diarizationModelFiles } from '../diarization/runtime';
 
 export type ModelCard = {
-  id: 'speech' | 'ai' | 'ocr' | 'diarization';
+  id: 'speech' | 'ai' | 'ocr' | 'diarization' | 'translation';
   title: string;
   category: string;
   icon: string;
@@ -79,12 +81,18 @@ export async function aiModelState(): Promise<{ installed: boolean; bytes: numbe
   } catch { return { installed: false, bytes: null, dtype: null }; }
 }
 
+async function withWren<T>(action: (client: WrenClient) => Promise<T>): Promise<T> {
+  const client = new WrenClient();
+  try { return await action(client); } finally { client.close(); }
+}
+
 export async function modelCards(): Promise<ModelCard[]> {
-  const [speechBytes, ocrBytes, ai, diarizationBytes] = await Promise.all([
+  const [speechBytes, ocrBytes, ai, diarizationBytes, translation] = await Promise.all([
     storedSize(ASR_IDS),
     storedSize(OCR_IDS),
     aiModelState(),
     storedSize(DIARIZATION_IDS),
+    withWren(client => client.installed()).catch(() => false),
   ]);
   return [
     {
@@ -96,6 +104,17 @@ export async function modelCards(): Promise<ModelCard[]> {
       installed: speechBytes !== null,
       bytes: speechBytes,
       downloadBytes: SPEECH_DOWNLOAD_BYTES,
+      downloadApprox: false,
+    },
+    {
+      id: 'translation',
+      title: 'Перевод · дополнительно',
+      category: 'SpeechNotes Translate · INT8 · ru, en, uk',
+      icon: 'translate',
+      warning: 'Перевод станет недоступен. Диктовка, расшифровка и сохранённые заметки останутся.',
+      installed: translation,
+      bytes: translation ? installedBytes : null,
+      downloadBytes,
       downloadApprox: false,
     },
     {
@@ -142,6 +161,13 @@ export type ModelDownloadStatus = { label: string; percent: number | null };
 
 // Скачивание по требованию из менеджера моделей: те же функции, что использует первая операция.
 export async function downloadModel(id: ModelCard['id'], onStatus: (status: ModelDownloadStatus) => void): Promise<void> {
+  if (id === 'translation') {
+    return withWren(async client => {
+      return client.download(packageUrl, percent => onStatus({
+        label: percent >= 99 ? 'Проверка файлов…' : 'Скачивание…', percent,
+      }));
+    });
+  }
   if (id === 'speech') {
     // modelFile шлёт текстовые статусы с именами файлов; для карточки разбираем их
     // и сводим в байт-взвешенный процент по трём файлам пака.
@@ -212,6 +238,7 @@ export async function downloadModel(id: ModelCard['id'], onStatus: (status: Mode
 }
 
 export async function deleteModel(id: ModelCard['id']): Promise<void> {
+  if (id === 'translation') return withWren(client => client.remove());
   const ids = id === 'speech' ? ASR_IDS : id === 'ocr' ? OCR_IDS : id === 'diarization' ? DIARIZATION_IDS : [];
   // Инвалидация прогретых рантаймов: удалённая модель не должна оставаться
   // резидентной в воркерах после удаления из хранилища.

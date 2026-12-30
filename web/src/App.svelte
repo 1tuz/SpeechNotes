@@ -547,7 +547,8 @@
   <div class="dialog-scrim" role="presentation">
     <div class="dialog welcome-dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-description">
       <h2 id="welcome-title">Модели для Speech Notes</h2>
-      <p id="welcome-description">Для распознавания речи и текста на изображениях, а также AI-действий нужны локальные модели. Выберите нужные и скачайте их сейчас или вернитесь к этому позже в настройках.</p>
+      <p id="welcome-description">Для диктовки и расшифровки аудио достаточно скачать распознавание речи (39 МБ).</p>
+      <p>Перевод · дополнительно, 300 МБ. Установите SpeechNotes Translate отдельно при выборе моделей или позже в настройках.</p>
       <div class="dialog-actions">
         <button onclick={() => finishWelcome(false)}>Позже</button>
         <button onclick={() => finishWelcome(true)}>Выбрать модели</button>

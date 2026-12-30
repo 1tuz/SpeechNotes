@@ -12,7 +12,7 @@ type ManifestEntry = { url: string; revision?: string };
 type ExtendableEventLike = { waitUntil: (promise: Promise<unknown>) => void };
 type FetchEventLike = { request: Request; respondWith: (response: Promise<Response> | Response) => void };
 type SWGlobal = {
-  location: { origin: string };
+  location: { origin: string; href: string };
   skipWaiting: () => Promise<void>;
   clients: { claim: () => Promise<unknown> };
   addEventListener(type: 'install' | 'activate', handler: (event: ExtendableEventLike) => void): void;
@@ -73,7 +73,7 @@ function withCoiHeaders(response: Response): Response {
 
 async function navigationResponse(request: Request): Promise<Response> {
   const cache = await caches.open(PRECACHE);
-  const indexUrl = new URL('index.html', sw.location.origin).href;
+  const indexUrl = new URL('index.html', sw.location.href).href;
   const cached = await cache.match(indexUrl, { ignoreSearch: true });
   if (cached) return withCoiHeaders(cached);
   const network = await fetch(request);
@@ -90,7 +90,7 @@ async function cacheFirst(request: Request, cacheName: string): Promise<Response
   return response;
 }
 
-// Скрипты воркеров (TinyASR/TinyLID/Gemma/OCR-entry) — network-first с fallback
+// Скрипты воркеров (TinyASR/TinyLID/Gemma/Wren/OCR-entry) — network-first с fallback
 // на кэш, и в обоих случаях ответ помечается COEP, унаследованным от страницы.
 // На изолированной (COEP) странице Gecko отказывается запускать dedicated worker,
 // чей скрипт пришёл без COEP-заголовка — «пустая» ошибка загрузки; тот же ассет
@@ -128,7 +128,7 @@ async function ortAssetResponse(request: Request, cacheName: string): Promise<Re
   return response.ok ? withCoep(response) : response;
 }
 
-const WORKER_SCRIPT_PATTERN = /\/assets\/(tinyasr\.worker-|tinylid\.worker-|gemma\.worker-|diarization\.worker-|worker-entry-)/;
+const WORKER_SCRIPT_PATTERN = /\/assets\/(tinyasr\.worker-|tinylid\.worker-|gemma\.worker-|diarization\.worker-|wren\.worker-|worker-entry-)/;
 // Артефакты ONNX Runtime Web (emitted-ассеты бандлера). Файл jsep-модуля служит
 // и обычным import(), и скриптом pthread-воркера: на COI-странице Gecko запускает
 // воркер только с COEP на ответе, поэтому ко всем ответам маршрута добавляется
